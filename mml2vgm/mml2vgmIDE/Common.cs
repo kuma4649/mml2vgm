@@ -349,6 +349,8 @@ namespace mml2vgmIDE
             if (extension.ToUpper() == ".MUC") return EnmMmlFileFormat.MUC;
             if (extension.ToUpper() == ".MML") return EnmMmlFileFormat.MML;
             if (extension.ToUpper() == ".MDL") return EnmMmlFileFormat.MDL;
+            if (extension.ToUpper() == ".SIONMML") return EnmMmlFileFormat.SION;
+            if (extension.ToUpper() == ".SION") return EnmMmlFileFormat.SION;
 
             return EnmMmlFileFormat.unknown;
         }

@@ -162,6 +162,7 @@
         M = 19,
         XGM2 = 20,
         MUS = 21,
+        SION = 22,
     }
 
     public enum EnmMmlFileFormat : int
@@ -171,7 +172,8 @@
         MUC = 2,
         MML = 3,
         MDL = 4,
-        MUS = 5
+        MUS = 5,
+        SION = 6
     }
 
     public enum SendMode : int

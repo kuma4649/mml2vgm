@@ -157,7 +157,8 @@
         MUB = 16,
         MUC = 17,
         ZGM = 18,
-        M = 19
+        M = 19,
+        SION = 20
     }
 
     public enum EnmMmlFileFormat : int
@@ -166,7 +167,8 @@
         GWI = 1,
         MUC = 2,
         MML = 3,
-        MDL = 4
+        MDL = 4,
+        SION = 5
     }
 
     public enum SendMode : int

@@ -18,6 +18,15 @@ namespace mml2vgmIDEx64
         private MMLParameter.Manager mmlParams = null;
         private Setting setting = null;
         private Brush[][] meterBrush = new Brush[64][];
+        private bool sionMode = false;
+        private readonly Dictionary<int, int> sionRows = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> sionLastType = new Dictionary<int, int>();
+        private static readonly string[] sionModuleNames = new string[]
+        {
+            "PSG", "APU", "Noise", "MA3", "SCC", "GenericPG", "FM", "PCM",
+            "Pulse", "Ramp", "Sample", "KS", "GB", "VRC6", "SID",
+            "FM(OPM)", "FM(OPN)", "FM(OPNA)", "FM(OPLL)", "FM(OPL3)", "FM(MA3)"
+        };
         private bool SoloMode = false;
 
         private const string clmKBDAssign = "ClmKBDAssign";
@@ -622,7 +631,7 @@ namespace mml2vgmIDEx64
             r.Cells[dgvPartCounter.Columns["ClmChipNumber"].Index].Value = cells[2];
             r.Cells[dgvPartCounter.Columns["ClmPart"].Index].Value = cells[3];
             r.Cells[dgvPartCounter.Columns["ClmChip"].Index].Value = cells[4];
-            r.Cells[dgvPartCounter.Columns["ClmCOunter"].Index].Value = cells[5];
+            r.Cells[dgvPartCounter.Columns["ClmCounter"].Index].Value = cells[5];
             r.Cells[dgvPartCounter.Columns["ClmLoopCounter"].Index].Value = cells[6];
             r.Cells[dgvPartCounter.Columns["ClmMuteMngKey"].Index].Value = cells[7];
             r.Cells[dgvPartCounter.Columns["ClmPartType"].Index].Value = cells[8];
@@ -684,7 +693,93 @@ namespace mml2vgmIDEx64
         {
             timer.Enabled = false;
             mmlParams = null;
+            sionMode = false;
         }
+
+        /// <summary>Switches the part counter to SiON channel mode.</summary>
+        public void StartSion()
+        {
+            sionMode = true;
+            mmlParams = null;
+            timer.Enabled = false;
+            sionRows.Clear();
+            sionLastType.Clear();
+        }
+
+        /// <summary>
+        /// Updates one row per live SiON track. SiON allocates tracks from the
+        /// MML and a track's module can change while it plays (FM → PSG →
+        /// wavetable → sampler ...), so the row's type follows the track.
+        /// </summary>
+        public void UpdateSion(SionTrackInfo[] tracks)
+        {
+            if (!sionMode || IsDisposed || tracks == null) return;
+
+            dgvPartCounter.SuspendLayout();
+            try
+            {
+                foreach (SionTrackInfo t in tracks)
+                {
+                    int key = t.trackId;
+
+                    int rowIndex;
+                    if (!sionRows.TryGetValue(key, out rowIndex)
+                        || rowIndex < 0 || rowIndex >= dgvPartCounter.Rows.Count)
+                    {
+                        string label = t.channelNumber >= 0
+                            ? "CH" + t.channelNumber + " #" + t.trackId
+                            : "CH" + t.trackNumber;
+                        object[] cells = new object[9];
+                        cells[0] = t.trackId + 1;
+                        cells[1] = 0;
+                        cells[2] = 0;
+                        cells[3] = label;
+                        cells[4] = "SiON";
+                        cells[5] = "-";
+                        cells[6] = "-";
+                        cells[7] = -1;
+                        cells[8] = "SiON";
+                        AddPartCounter(cells);
+                        rowIndex = dgvPartCounter.Rows.Count - 1;
+                        sionRows[key] = rowIndex;
+                    }
+
+                    DataGridViewRow row = dgvPartCounter.Rows[rowIndex];
+                    SetSionCell(row, "ClmChip", SionModuleName(t.moduleType));
+                    SetSionCell(row, "ClmInstrument", "@" + t.programNumber);
+                    SetSionCell(row, "ClmNote", t.note >= 0 ? SionNoteName(t.note) : "-");
+                    SetSionCell(row, "ClmVolume", t.note >= 0 ? t.velocity.ToString() : "-");
+                    SetSionCell(row, "ClmExpression", t.note >= 0 ? t.expression.ToString() : "-");
+                    SetSionCell(row, "ClmMemo", "ch " + (t.channelNumber >= 0 ? t.channelNumber.ToString() : "-")
+                        + " / " + (t.isFinished != 0 ? "end" : "live"));
+                }
+            }
+            finally
+            {
+                dgvPartCounter.ResumeLayout();
+            }
+        }
+
+        private void SetSionCell(DataGridViewRow row, string column, object value)
+        {
+            if (dgvPartCounter.Columns.Contains(column)) row.Cells[column].Value = value;
+        }
+
+        private static string SionModuleName(int moduleType)
+        {
+            if (moduleType >= 0 && moduleType < sionModuleNames.Length)
+                return sionModuleNames[moduleType];
+            return "MOD" + moduleType;
+        }
+
+        private static string SionNoteName(int note)
+        {
+            if (note < 0) return "-";
+            string[] names = { "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
+            return names[note % 12] + (note / 12 - 1).ToString();
+        }
+
+
 
         /// <summary>
         /// ダブルバッファリングを有効にする(from DOBON)

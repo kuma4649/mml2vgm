@@ -31,6 +31,12 @@ namespace mml2vgmIDE
         private bool exportMid;
         private bool exportVGM;
         private Mml2vgm mv = null;
+        private string sionCompiledMml = null;
+        private string[] sionCompileMessages = null;
+        private List<Tuple<int, int>> sionTraceRanges = new List<Tuple<int, int>>();
+        private string sionTraceKey = "";
+        private int sionTraceTick = 0;
+        private FrmEditor sionTraceEditor = null;
         private string title = "";
         public FrmLog frmLog = null;
         private FrmPartCounter frmPartCounter = null;
@@ -110,8 +116,23 @@ namespace mml2vgmIDE
         {
             InitializeComponent();
 
+            AddSionNewMenuItem();
             DrawBuff.Init();
             //Init();
+        }
+
+        /// <summary>
+        /// Adds the SiON MML entry to the "new file" menu at runtime so the
+        /// designer resource files stay untouched.
+        /// </summary>
+        private void AddSionNewMenuItem()
+        {
+            ToolStripMenuItem parent = tsmiNewMml == null ? null : tsmiNewMml.OwnerItem as ToolStripMenuItem;
+            if (parent == null) return;
+
+            ToolStripMenuItem item = new ToolStripMenuItem("SiON MML");
+            item.Click += delegate { OpenFile("Template.sionmml"); };
+            parent.DropDownItems.Add(item);
         }
 
         public void windowsMessage(ref Message m)
@@ -198,7 +219,8 @@ namespace mml2vgmIDE
             if (args.Length > 1 && File.Exists(args[1]))
             {
                 string ext = Path.GetExtension(args[1]).ToLower();
-                if (ext == ".gwi" || ext == ".muc" || ext == ".mml" || ext == ".mdl")
+                if (ext == ".gwi" || ext == ".muc" || ext == ".mml" || ext == ".mdl"
+                    || ext == ".sionmml" || ext == ".sion")
                 {
                     startFn = args[1];
                 }
@@ -461,7 +483,7 @@ namespace mml2vgmIDE
         {
             OpenFileDialog ofd = new OpenFileDialog();
 
-            ofd.Filter = "全てのサポートファイル(*.gwi;*.muc;*.mml;*.mdl)|*.gwi;*.muc;*.mml;*.mdl|gwiファイル(*.gwi)|*.gwi|mucファイル(*.muc)|*.muc|mmlファイル(*.mml)|*.mml|mdlファイル(*.mdl)|*.mdl|すべてのファイル(*.*)|*.*";
+            ofd.Filter = "全てのサポートファイル(*.gwi;*.muc;*.mml;*.mdl;*.sionmml)|*.gwi;*.muc;*.mml;*.mdl;*.sionmml|gwiファイル(*.gwi)|*.gwi|mucファイル(*.muc)|*.muc|mmlファイル(*.mml)|*.mml|mdlファイル(*.mdl)|*.mdl|sionmmlファイル(*.sionmml)|*.sionmml|すべてのファイル(*.*)|*.*";
             ofd.Title = "ファイルを開く";
             ofd.RestoreDirectory = true;
 
@@ -505,6 +527,8 @@ namespace mml2vgmIDE
                     File.WriteAllText(d.gwiFullPath, d.editor.azukiControl.Text, Encoding.GetEncoding(932));
                 else if (d.srcFileFormat == EnmMmlFileFormat.MDL)
                     File.WriteAllText(d.gwiFullPath, d.editor.azukiControl.Text, Encoding.GetEncoding(932));
+                else if (d.srcFileFormat == EnmMmlFileFormat.SION)
+                    SionMml.WriteText(d.gwiFullPath, d.editor.azukiControl.Text);
 
                 d.parentFullPath = "";
                 AddGwiFileHistory(d.gwiFullPath);
@@ -596,10 +620,10 @@ namespace mml2vgmIDE
             string path1 = System.IO.Path.GetDirectoryName(fn);
             path1 = string.IsNullOrEmpty(path1) ? fn : path1;
             sfd.InitialDirectory = path1;
-            sfd.Filter = "gwiファイル(*.gwi)|*.gwi|mucファイル(*.muc)|*.muc|mmlファイル(*.mml)|*.mml|mdlファイル(*.mdl)|*.mdl|すべてのファイル(*.*)|*.*";
+            sfd.Filter = "gwiファイル(*.gwi)|*.gwi|mucファイル(*.muc)|*.muc|mmlファイル(*.mml)|*.mml|mdlファイル(*.mdl)|*.mdl|sionmmlファイル(*.sionmml)|*.sionmml|すべてのファイル(*.*)|*.*";
             sfd.Title = "名前を付けて保存";
             int n = (int)Common.GetEnmMmlFileFormat(Path.GetExtension(sfd.FileName));
-            if (n < 1 || n > 4) n = 5;
+            if (n < 1 || n > 5) n = 6;
             sfd.FilterIndex = n;
             sfd.RestoreDirectory = true;
             if (sfd.ShowDialog() != DialogResult.OK)
@@ -1673,6 +1697,18 @@ namespace mml2vgmIDE
                     activeMMLTextLines = new string[] { ((FrmEditor)dc).azukiControl.Text };
                     isMuc = EnmMmlFileFormat.MDL;
                 }
+                else if (Path.GetExtension(tempPath).ToLower() == ".sionmml"
+                    || Path.GetExtension(tempPath).ToLower() == ".sion")
+                {
+                    if (!SionEngine.IsAvailable)
+                    {
+                        MessageBox.Show("libsion.dll が見つかりません。", "error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+
+                    activeMMLTextLines = new string[] { ((FrmEditor)dc).azukiControl.Text };
+                    isMuc = EnmMmlFileFormat.SION;
+                }
 
                 args = new string[2];
                 args[1] = tempPath;
@@ -1726,6 +1762,10 @@ namespace mml2vgmIDE
                         case EnmMmlFileFormat.MUC:
                             caretPoint.Y++;
                             break;
+                        case EnmMmlFileFormat.SION:
+                            // SiON compiles the whole song; no skip playback.
+                            doSkip = false;
+                            break;
                     }
 
                     int st = ac.GetLineHeadIndexFromCharIndex(ci);
@@ -1742,6 +1782,9 @@ namespace mml2vgmIDE
                                 if (line[0] < 'A' || line[0] > 'K') doSkip = false;
                                 break;
                             case EnmMmlFileFormat.MML:
+                                break;
+                            case EnmMmlFileFormat.SION:
+                                doSkip = false;
                                 break;
                             default:
                                 if (line[0] != '\'') doSkip = false;
@@ -1914,6 +1957,11 @@ namespace mml2vgmIDE
                     Compiling |= 16;
                     startCompileMDL();
                     break;
+                case ".sionmml":
+                case ".sion":
+                    Compiling |= 32;
+                    startCompileSION();
+                    break;
             }
         }
 
@@ -2048,6 +2096,133 @@ namespace mml2vgmIDE
             Core.log.Close();
         }
 
+        private void startCompileSION()
+        {
+            Core.log.Write("Call SiON compiler");
+
+            try
+            {
+                using (SionEngine engine = new SionEngine())
+                {
+                    string mml = activeMMLTextLines != null && activeMMLTextLines.Length > 0
+                        ? activeMMLTextLines[0]
+                        : "";
+                    string workPath = null;
+                    if (compileTargetDocument is FrmEditor)
+                    {
+                        Document d = (Document)((FrmEditor)compileTargetDocument).Tag;
+                        if (d != null) workPath = Path.GetDirectoryName(d.gwiFullPath);
+                    }
+                    SionSamples.Register(engine, mml, workPath, delegate (string m)
+                    {
+                        Core.log.Write(m);
+                        Disp(m);
+                    });
+                    isSuccess = engine.Compile(mml);
+                    sionCompileMessages = engine.GetMessages();
+                    sionCompiledMml = mml;
+                }
+            }
+            catch (Exception ex)
+            {
+                Core.log.ForcedWrite(ex);
+                sionCompileMessages = new string[] { "ERROR: " + ex.Message };
+                sionCompiledMml = null;
+                isSuccess = false;
+            }
+
+            Core.log.Write("Return SiON compiler");
+
+            Action dmy = finishedCompile;
+            this.Invoke(dmy);
+
+            Core.log.Write("end compile thread");
+            Core.log.Close();
+        }
+
+        private void finishedCompileSION()
+        {
+            Document doc = null;
+            if (compileTargetDocument is FrmEditor) doc = (Document)((FrmEditor)compileTargetDocument).Tag;
+            else doc = (Document)compileTargetDocument;
+
+            frmPartCounter.Stop();
+
+            if (sionCompileMessages != null)
+            {
+                foreach (string message in sionCompileMessages)
+                {
+                    if (string.IsNullOrEmpty(message)) continue;
+
+                    string[] lines = message.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
+                    foreach (string raw in lines)
+                    {
+                        string line = raw.Trim();
+                        if (line.Length == 0) continue;
+                        if (line.StartsWith("  at:")) continue;
+
+                        bool isWarning = line.StartsWith("WARNING:");
+                        if (!isWarning && !line.StartsWith("ERROR:"))
+                        {
+                            frmLog.tbLog.AppendText(line + "\r\n");
+                            continue;
+                        }
+
+                        string body = line.Substring(line.IndexOf(':') + 1).Trim();
+                        frmErrorList.dataGridView1.Rows.Add(
+                            isWarning ? "Warning" : "Error",
+                            doc != null ? doc.gwiFullPath : "-",
+                            "-",
+                            body);
+                        if (!isWarning)
+                        {
+                            msgBox.setErrMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", -1, -1, 0, body));
+                        }
+                        else
+                        {
+                            msgBox.setWrnMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", -1, -1, 0, body));
+                        }
+                    }
+                }
+            }
+
+            frmLog.tbLog.AppendText(string.Format(msg.get("I0110"), msgBox.getErr().Length, msgBox.getWrn().Length));
+
+            if (!isSuccess)
+            {
+                Compiling = 0;
+                UpdateControl();
+                return;
+            }
+
+            if (doc != null)
+            {
+                frmLog.tbLog.AppendText(
+                    "SiON MML: title=" + SionMml.GetTitle(sionCompiledMml)
+                    + "  engine=" + SionEngine.Version + "\r\n");
+            }
+
+            if (args == null || args.Length != 2 || !doPlay || msgBox.getErr().Length >= 1)
+            {
+                Compiling = 0;
+                UpdateControl();
+                return;
+            }
+
+            try
+            {
+                InitPlayer(EnmFileFormat.SION, sionCompiledMml);
+            }
+            catch (Exception ex)
+            {
+                Core.log.ForcedWrite(ex);
+                MessageBox.Show(msg.get("E0100"), "mml2vgm", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+
+            Compiling = 0;
+            UpdateControl();
+        }
+
         private void updateTitle()
         {
             if (title == "")
@@ -2120,6 +2295,10 @@ namespace mml2vgmIDE
             else if ((Compiling & 16) != 0)
             {
                 finishedCompileMDL();
+            }
+            else if ((Compiling & 32) != 0)
+            {
+                finishedCompileSION();
             }
         }
 
@@ -2862,7 +3041,8 @@ namespace mml2vgmIDE
                     }
 
                     string ext = Path.GetExtension(filename).ToLower();
-                    if (ext == ".gwi" || ext == ".muc" || ext == ".mml" || ext == ".mdl")
+                    if (ext == ".gwi" || ext == ".muc" || ext == ".mml" || ext == ".mdl"
+                        || ext == ".sionmml" || ext == ".sion")
                     {
                         OpenFile(filename);
                         continue;
@@ -3476,6 +3656,78 @@ namespace mml2vgmIDE
             return true;
         }
 
+        /// <summary>Starts playback of compiled SiON MML.</summary>
+        public bool InitPlayer(EnmFileFormat format, string sionMml)
+        {
+            if (format != EnmFileFormat.SION) return false;
+            if (!SionEngine.IsAvailable) return false;
+
+            try
+            {
+                IDockContent dc = GetActiveDockContent();
+                Sgry.Azuki.WinForms.AzukiControl ac = null;
+                if (dc != null && (dc is FrmEditor))
+                {
+                    ac = ((FrmEditor)dc).azukiControl;
+                }
+
+                if (Audio.flgReinit) flgReinit = true;
+                if (setting.other.InitAlways) flgReinit = true;
+
+                if (Audio.isPaused)
+                {
+                    Audio.Pause();
+                }
+
+                string workPath = null;
+                Document doc = null;
+                if (dc != null && (dc is FrmEditor)) doc = ((FrmEditor)dc).document;
+                if (doc != null) workPath = Path.GetDirectoryName(doc.gwiFullPath);
+
+                Audio.SetSionBuffer(EnmFileFormat.SION, sionMml, workPath);
+
+                Thread.Sleep(1);
+                Application.DoEvents();
+
+                playdata();
+                if (Audio.errMsg != "")
+                {
+                    stop();
+                    return false;
+                }
+
+                frmLyrics.update();
+                frmPartCounter.Stop();
+
+                SionTrackInfo[] sionTracks = Audio.GetSionTracks();
+                frmPartCounter.ClearCounter();
+                frmPartCounter.StartSion();
+                frmPartCounter.UpdateSion(sionTracks);
+
+                if (isTrace && ac != null)
+                {
+                    ac.ColorScheme.LineNumberBack = Color.FromArgb(setting.ColorScheme.Azuki_LineNumberBack_Trace);
+                    ac.ColorScheme.LineNumberFore = Color.FromArgb(setting.ColorScheme.Azuki_LineNumberFore_Trace);
+                    statusStrip1.BackColor = Color.FromArgb(setting.ColorScheme.StatusStripBack_Trace);
+                    ac.Refresh();
+                    traceInfoSw = true;
+                    ac.IsReadOnly = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                log.ForcedWrite(ex);
+                MessageBox.Show(
+                    string.Format("SiON MML の再生に失敗しました。\r\nメッセージ={0}", ex.Message),
+                    "mml2vgm",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return false;
+            }
+
+            return true;
+        }
+
         private void playdata()
         {
             try
@@ -3650,6 +3902,7 @@ namespace mml2vgmIDE
         private void Timer_Tick(object sender, EventArgs e)
         {
             UpdateTraceInfo();
+            UpdateSionInfo();
             UpdateScreenInfo();
 
             long w = Audio.EmuSeqCounter;
@@ -3812,6 +4065,108 @@ namespace mml2vgmIDE
             {
                 ;//何もしない
             }
+        }
+
+        /// <summary>SiON playhead and part-counter refresh (throttled).</summary>
+        private void UpdateSionInfo()
+        {
+            if (!Audio.isSionMode)
+            {
+                ClearSionTrace();
+                return;
+            }
+
+            sionTraceTick++;
+            if ((sionTraceTick % 3) != 0) return;
+
+            SionTrackInfo[] tracks = Audio.GetSionTracks();
+
+            IDockContent dc = GetActiveDockContent();
+            if (dc != null && (dc is FrmEditor))
+            {
+                FrmEditor fe = (FrmEditor)dc;
+                if (fe.document != null && fe.document.srcFileFormat == EnmMmlFileFormat.SION)
+                {
+                    UpdateSionTrace(fe, tracks);
+                }
+            }
+
+            if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
+        }
+
+        private void ClearSionTrace()
+        {
+            FrmEditor fe = sionTraceEditor;
+            sionTraceEditor = null;
+            sionTraceKey = "";
+            if (sionTraceRanges.Count < 1) return;
+
+            if (fe != null)
+            {
+                try
+                {
+                    foreach (Tuple<int, int> r in sionTraceRanges)
+                        fe.azukiControl.Document.Unmark(r.Item1, r.Item2, 1);
+                    fe.azukiControl.Refresh();
+                }
+                catch (Exception) { }
+            }
+            sionTraceRanges.Clear();
+        }
+
+        /// <summary>
+        /// Marks the source token of every live track. SiON reports macro
+        /// output at its invocation site, so one macro used by several
+        /// channels marks each channel's own call site.
+        /// </summary>
+        private void UpdateSionTrace(FrmEditor fe, SionTrackInfo[] tracks)
+        {
+            if (fe == null) return;
+            Sgry.Azuki.WinForms.AzukiControl ac = fe.azukiControl;
+            if (sionTraceEditor != null && sionTraceEditor != fe) ClearSionTrace();
+            sionTraceEditor = fe;
+
+            string text = ac.Text;
+            List<Tuple<int, int>> ranges = new List<Tuple<int, int>>();
+            foreach (SionTrackInfo t in tracks)
+            {
+                if (t.srcPos < 0 || t.srcPos >= text.Length) continue;
+
+                int st = t.srcPos;
+                int en = st;
+                while (en < text.Length && en - st < 32)
+                {
+                    char c = text[en];
+                    if (char.IsWhiteSpace(c) || c == ';' || c == '|'
+                        || c == '[' || c == ']' || c == '%' || c == '#') break;
+                    en++;
+                }
+                if (en <= st) en = Math.Min(st + 1, text.Length);
+
+                bool duplicate = false;
+                foreach (Tuple<int, int> r in ranges)
+                {
+                    if (r.Item1 == st && r.Item2 == en) { duplicate = true; break; }
+                }
+                if (!duplicate) ranges.Add(Tuple.Create(st, en));
+            }
+
+            ranges.Sort((a, b) => a.Item1 != b.Item1 ? a.Item1 - b.Item1 : a.Item2 - b.Item2);
+            string key = "";
+            foreach (Tuple<int, int> r in ranges) key += r.Item1 + "-" + r.Item2 + ",";
+            if (key == sionTraceKey) return;
+
+            try
+            {
+                foreach (Tuple<int, int> r in sionTraceRanges)
+                    ac.Document.Unmark(r.Item1, r.Item2, 1);
+                foreach (Tuple<int, int> r in ranges)
+                    ac.Document.Mark(r.Item1, r.Item2, 1);
+                sionTraceRanges = ranges;
+                sionTraceKey = key;
+                ac.Refresh();
+            }
+            catch (Exception) { }
         }
 
         private void ResumeNormalModeDisp()
@@ -4418,6 +4773,12 @@ namespace mml2vgmIDE
                 mubData = (musicDriverInterface.MmlDatum[])qi.doc.compiledData;
                 doPlay = true;
                 finishedCompileMUC();
+            }
+            else if (qi.doc.dstFileFormat == EnmFileFormat.SION)
+            {
+                doPlay = true;
+                compileTargetDocument = qi.doc;
+                InitPlayer(EnmFileFormat.SION, (string)qi.doc.compiledData);
             }
             else
             {
@@ -5440,6 +5801,12 @@ namespace mml2vgmIDE
                     compileTargetDocument = qi.doc;
                     finishedCompileMDL();
                 }
+                else if (qi.doc.dstFileFormat == EnmFileFormat.SION)
+                {
+                    doPlay = true;
+                    compileTargetDocument = qi.doc;
+                    InitPlayer(EnmFileFormat.SION, (string)qi.doc.compiledData);
+                }
                 else
                 {
                     mv = (Mml2vgm)qi.doc.compiledData;
@@ -5485,6 +5852,13 @@ namespace mml2vgmIDE
             if (InvokeRequired)
             {
                 this.Invoke(new Action<CompileManager.queItem>(playToWavCBAllChSolo), new object[] { qi });
+                return;
+            }
+
+            if (qi.doc.dstFileFormat == EnmFileFormat.SION)
+            {
+                Audio.Stop(SendMode.Both);
+                MessageBox.Show("SiON MML はチャンネル単独エクスポートに対応していません。", "エクスポート失敗", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 

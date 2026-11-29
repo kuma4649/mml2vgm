@@ -141,8 +141,60 @@ namespace mml2vgmIDEx64
                 case ".mus":
                     Compile_MUS(qi);
                     break;
+                case ".sionmml":
+                case ".sion":
+                    Compile_SION(qi);
+                    break;
             }
 
+        }
+
+        private void Compile_SION(queItem qi)
+        {
+            msgBox.clear();
+
+            string[] messages = null;
+            bool isSuccess = true;
+            try
+            {
+                using (SionEngine engine = new SionEngine())
+                {
+                    isSuccess = engine.Compile(qi.srcText == null ? "" : qi.srcText);
+                    messages = engine.GetMessages();
+                }
+            }
+            catch
+            {
+                isSuccess = false;
+            }
+
+            qi.doc.compiledData = qi.srcText;
+            qi.doc.compileStatus = isSuccess ? Document.EnmCompileStatus.Success : Document.EnmCompileStatus.Failed;
+            qi.doc.dstFileFormat = EnmFileFormat.SION;
+
+            List<msgInfo> errs = new List<msgInfo>();
+            List<msgInfo> wrns = new List<msgInfo>();
+            if (messages != null)
+            {
+                foreach (string message in messages)
+                {
+                    if (string.IsNullOrEmpty(message)) continue;
+                    string[] lines = message.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
+                    foreach (string raw in lines)
+                    {
+                        string line = raw.Trim();
+                        if (line.Length == 0 || line.StartsWith("  at:")) continue;
+                        bool warning = line.StartsWith("WARNING:");
+                        if (!warning && !line.StartsWith("ERROR:")) continue;
+                        string body = line.Substring(line.IndexOf(':') + 1).Trim();
+                        msgInfo mi = new msgInfo(null, "", -1, -1, 0, body);
+                        if (warning) wrns.Add(mi); else errs.Add(mi);
+                    }
+                }
+            }
+
+            qi.doc.errBox = errs.ToArray();
+            qi.doc.wrnBox = wrns.ToArray();
         }
 
         private void Compile_MDL(queItem qi)

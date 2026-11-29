@@ -363,6 +363,8 @@ namespace mml2vgmIDEx64
             if (extension.ToUpper() == ".MML") return EnmMmlFileFormat.MML;
             if (extension.ToUpper() == ".MDL") return EnmMmlFileFormat.MDL;
             if (extension.ToUpper() == ".MUS") return EnmMmlFileFormat.MUS;
+            if (extension.ToUpper() == ".SIONMML") return EnmMmlFileFormat.SION;
+            if (extension.ToUpper() == ".SION") return EnmMmlFileFormat.SION;
 
             return EnmMmlFileFormat.unknown;
         }

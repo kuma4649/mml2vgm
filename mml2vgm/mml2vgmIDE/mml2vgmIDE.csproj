@@ -180,6 +180,7 @@
     <Compile Include="Driver\moonDriverM.cs" />
     <Compile Include="Driver\mucomMub.cs" />
     <Compile Include="Driver\pmdM.cs" />
+    <Compile Include="Driver\sion.cs" />
     <Compile Include="Driver\ZGM\ZgmChip\C352.cs" />
     <Compile Include="Driver\ZGM\ZgmChip\C140.cs" />
     <Compile Include="Driver\ZGM\ZgmChip\AY8910.cs" />
@@ -216,6 +217,8 @@
     <Compile Include="Common.cs" />
     <Compile Include="dacControl.cs" />
     <Compile Include="Document.cs" />
+    <Compile Include="SionNative.cs" />
+    <Compile Include="SionSamples.cs" />
     <Compile Include="DrawBuff.cs" />
     <Compile Include="Driver\baseDriver.cs" />
     <Compile Include="Driver\vgm.cs" />
@@ -583,6 +586,12 @@
     <None Include="Template.gwi">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+    <None Include="Template.sionmml">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <Content Include="libsion.dll">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

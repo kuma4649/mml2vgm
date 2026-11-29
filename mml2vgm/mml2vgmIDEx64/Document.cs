@@ -92,6 +92,11 @@ namespace mml2vgmIDEx64
                     srcFileFormat = EnmMmlFileFormat.MUS;
                     txt = File.ReadAllText(fullPath, Encoding.GetEncoding(932));
                     break;
+                case ".sionmml":
+                case ".sion":
+                    srcFileFormat = EnmMmlFileFormat.SION;
+                    txt = SionMml.ReadText(fullPath);
+                    break;
                 case ".gwi":
                 default:
                     srcFileFormat = EnmMmlFileFormat.GWI;
