@@ -209,6 +209,12 @@
     <None Update="Template.muc">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+    <None Update="Template.sionmml">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="libsion.dll">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="Tutorial.txt">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>

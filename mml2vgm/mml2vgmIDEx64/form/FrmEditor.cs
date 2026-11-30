@@ -60,6 +60,7 @@ namespace mml2vgmIDEx64
                 else if (fmt == EnmMmlFileFormat.MML) ih = setHighlighterMML();
                 else if (fmt == EnmMmlFileFormat.MDL) ih = setHighlighterMDL();
                 else if (fmt == EnmMmlFileFormat.MUS) ih = setHighlighterMUS();
+                else if (fmt == EnmMmlFileFormat.SION) ih = setHighlighterSION();
                 else ih = setHighlighterVGMZGMZGM();
             }
             setHighlighterCommon(ih);
@@ -191,6 +192,18 @@ namespace mml2vgmIDEx64
         {
             MUSHighlighter musHighlighter = new();
             return musHighlighter;
+        }
+
+        private IHighlighter setHighlighterSION()
+        {
+            // SiON MML: system commands, @ commands, %module refs, comments.
+            Sgry.Azuki.Highlighter.KeywordHighlighter keywordHighlighter = new Sgry.Azuki.Highlighter.KeywordHighlighter();
+            keywordHighlighter.AddRegex("#[A-Za-z0-9@]+", CharClass.Keyword);
+            keywordHighlighter.AddRegex("@[A-Za-z]+", CharClass.Keyword);
+            keywordHighlighter.AddRegex("%[0-9]+", CharClass.Keyword);
+            keywordHighlighter.AddRegex("//.*", CharClass.Comment);
+            keywordHighlighter.AddEnclosure("/*", "*/", CharClass.Comment, true);
+            return keywordHighlighter;
         }
 
 
@@ -532,6 +545,11 @@ namespace mml2vgmIDEx64
             {
                 //パート定義じゃないなら既存の動作
                 if (!Regex.IsMatch(line, "^[A-Za-z]+[0-9]*[\\s\\t].*")) return false;
+            }
+            else if (fmt == EnmMmlFileFormat.SION)
+            {
+                // SiON は全行がシーケンス。パート見出しは存在しない。
+                return false;
             }
 
             return true;

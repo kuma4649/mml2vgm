@@ -118,6 +118,14 @@ namespace mml2vgmIDEx64
         private static musicDriverInterface.MmlDatum[] mdrBuf = null;
         private static string mdrWorkPath;
         private static string mdrFileName;
+
+        // SiON (libsion.dll) playback state. SiON synthesizes PCM itself, so
+        // it bypasses MDSound: the audio callback asks the engine for a block.
+        private static SionEngine sionEngine = null;
+        private static string sionMml = null;
+        private static string sionWorkPath = null;
+        private static bool sionMode = false;
+        private static bool sionStopRequested = false;
         private static musicDriverInterface.MmlDatum[] mupBuf = null;
         private static string mupWorkPath;
         private static string mupFileName;
@@ -1031,6 +1039,43 @@ namespace mml2vgmIDEx64
             }
         }
 
+        /// <summary>Selects SiON MML text as the next playback source.</summary>
+        public static void SetSionBuffer(EnmFileFormat format, string mml)
+        {
+            SetSionBuffer(format, mml, null);
+        }
+
+        /// <summary>Selects SiON MML text; <paramref name="workPath"/> is the
+        /// folder used to resolve `#SAMPLER`/`#PCMWAVE` sample files.</summary>
+        public static void SetSionBuffer(EnmFileFormat format, string mml, string workPath)
+        {
+            PlayingFileFormat = format;
+            sionMml = mml;
+            sionWorkPath = workPath;
+        }
+
+        /// <summary>True while a SiON engine is the active playback source.</summary>
+        public static bool isSionMode
+        {
+            get { return sionMode; }
+        }
+
+        /// <summary>Live SiON tracks for the trace playhead / part counter.</summary>
+        public static SionTrackInfo[] GetSionTracks()
+        {
+            SionEngine engine = sionEngine;
+            if (engine == null) return new SionTrackInfo[0];
+            try
+            {
+                return engine.GetTracks();
+            }
+            catch (Exception ex)
+            {
+                Log.ForcedWrite(ex);
+                return new SionTrackInfo[0];
+            }
+        }
+
         private static void SoundManagerMount()
         {
             sm = new SoundManager.SoundManager();
@@ -1332,6 +1377,12 @@ namespace mml2vgmIDEx64
 
                 ret = mupPlay(setting);
             }
+            else if (PlayingFileFormat == EnmFileFormat.SION)
+            {
+                driver = new sion();
+                driver.setting = setting;
+                ret = sionPlay(setting);
+            }
             else
             {
                 ret = false;
@@ -1340,6 +1391,75 @@ namespace mml2vgmIDEx64
             if (!ret) return false;// ?
 
             return ret;
+        }
+
+        private static bool sionPlay(Setting setting)
+        {
+            StopSionEngine();
+
+            if (string.IsNullOrEmpty(sionMml))
+            {
+                errMsg = "SiON MML が指定されていません。";
+                return false;
+            }
+
+            // The audio callback gates on `mds`; SiON needs the mixer object to
+            // exist even though it produces its PCM without MDSound.
+            if (mds == null) InitMDSound(new List<MDSound.MDSound.Chip>());
+
+            try
+            {
+                SionEngine engine = new SionEngine();
+                engine.SetAutoStop(true);
+                engine.SetVolume(1.0);
+
+                SionSamples.Register(engine, sionMml, sionWorkPath, Log.Write);
+
+                if (!engine.Compile(sionMml))
+                {
+                    string[] messages = engine.GetMessages();
+                    errMsg = "SiON MML のコンパイルに失敗しました。"
+                        + (messages.Length > 0 ? "\r\n" + messages[0] : "");
+                    engine.Dispose();
+                    return false;
+                }
+                if (!engine.Play())
+                {
+                    errMsg = "SiON エンジンの再生を開始できませんでした。";
+                    engine.Dispose();
+                    return false;
+                }
+
+                ((sion)driver).engine = engine;
+                sionEngine = engine;
+                sionMode = true;
+                sionStopRequested = false;
+                Log.Write("SiON: playback started (" + engine.GetTracks().Length + " tracks)");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.ForcedWrite(ex);
+                errMsg = "SiON エンジンを開始できませんでした。\r\n" + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>Releases the SiON engine (safe to call when idle).</summary>
+        public static void StopSionEngine()
+        {
+            sionMode = false;
+            sionStopRequested = false;
+
+            SionEngine engine = sionEngine;
+            sionEngine = null;
+            if (driver is sion) ((sion)driver).engine = null;
+
+            if (engine != null)
+            {
+                try { engine.Dispose(); }
+                catch (Exception ex) { Log.ForcedWrite(ex); }
+            }
         }
 
         private static bool playSetSolo(Tuple<int, int, int> ch)
@@ -6191,6 +6311,7 @@ namespace mml2vgmIDEx64
                         System.Windows.Forms.Application.DoEvents();
                     }
                     sm.ResetMode(SendMode.Both);
+                    StopSionEngine();
                     break;
                 case SendMode.MML:
                     //鍵盤が表示されている場合の「停止」はデータ演奏モード(SendMode.MML)のみ停止する
@@ -6209,12 +6330,14 @@ namespace mml2vgmIDEx64
 
                     //DataSenderに溜まっているであろう演奏データをクリアし、演奏を打ち切る
                     sm.ClearData();
+                    StopSionEngine();
                     break;
                 case SendMode.Force:
                     //sm.RequestForceStop();
                     sm.Release();
                     
                     sm.ResetMode(SendMode.Both);
+                    StopSionEngine();
                     break;
             }
 
@@ -6683,7 +6806,22 @@ namespace mml2vgmIDEx64
 
                     if (driver != null) driver.vstDelta = 0;
                     //stwh.Reset(); stwh.Start();
-                    cnt = mds.Update(buffer, offset, sampleCount, oneFrameEmuDataSend);// driverVirtual.oneFrameProc);
+                    if (sionMode && driver is sion)
+                    {
+                        // SiON synthesizes PCM itself; no MDSound mixing.
+                        ((sion)driver).Render(buffer, offset, sampleCount);
+                        cnt = sampleCount;
+
+                        if (driver.Stopped && !sionStopRequested)
+                        {
+                            sionStopRequested = true;
+                            if (sm != null) sm.RequestStopAsync();
+                        }
+                    }
+                    else
+                    {
+                        cnt = mds.Update(buffer, offset, sampleCount, oneFrameEmuDataSend);// driverVirtual.oneFrameProc);
+                    }
                     //ProcTimePer1Frame = ((double)stwh.ElapsedMilliseconds / (sampleCount + 1) * 1000000.0);
                     //if(buffer[offset]!=0) Console.WriteLine("{0}", buffer[offset]);
                 }
@@ -8349,6 +8487,16 @@ namespace mml2vgmIDEx64
             EmuSeqCounter = 0;
             DriverSeqCounter = 0;
 
+            if (sionMode)
+            {
+                toWavWaveWriter = new WaveWriter(setting);
+                toWavWaveWriter.Open(fnWav);
+
+                Thread mmSion = new(new ThreadStart(trdToWavSionRenderingProcess));
+                mmSion.Start();
+                return ret;
+            }
+
             sm.RequestStopAtEmuChipSender();
             sm.RequestStopAtRealChipSender();
 
@@ -8496,6 +8644,58 @@ namespace mml2vgmIDEx64
                 toWavWaveWriter.Close();
 
                 chipRegister.enq = bEnq;
+                waveMode = false;
+            }
+        }
+
+        /// <summary>
+        /// Offline export for SiON songs. `$` songs are stopped after
+        /// LoopTimes completed passes (the engine reports them exactly);
+        /// songs without `$` are replayed until LoopTimes passes have run.
+        /// </summary>
+        private static void trdToWavSionRenderingProcess()
+        {
+            const int frames = 1024;
+            short[] buf = new short[frames * 2];
+            int loops = setting.other.LoopTimes;
+            if (loops < 1) loops = 1;
+
+            try
+            {
+                int finishedPasses = 0;
+                while (!waveModeAbort)
+                {
+                    bool playing;
+                    int repeatCount;
+                    float[] block = ((sion)driver).RenderFloat(frames, out playing, out repeatCount);
+
+                    for (int i = 0; i < frames * 2; i++)
+                    {
+                        float v = block[i];
+                        // Truncate like libSiON's own WAV writer (Rust `as i16`).
+                        if (v > 1f) v = 1f;
+                        else if (v < -1f) v = -1f;
+                        int sv = (int)(v * 32767.0f);
+                        if (sv > 32767) sv = 32767;
+                        else if (sv < -32768) sv = -32768;
+                        buf[i] = (short)sv;
+                    }
+                    toWavWaveWriter.Write(buf, 0, frames * 2);
+
+                    if (repeatCount >= loops) break;
+
+                    if (!playing)
+                    {
+                        finishedPasses++;
+                        if (finishedPasses >= loops) break;
+                        if (sionEngine == null || !sionEngine.Play()) break;
+                    }
+                }
+            }
+            finally
+            {
+                Stop(SendMode.Both);
+                toWavWaveWriter.Close();
                 waveMode = false;
             }
         }

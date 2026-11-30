@@ -1,0 +1,9 @@
+#TITLE{Template};
+// SiON MML テンプレート
+// %0 = PSG  %2 = ノイズ  %4 = SCC波形  %5 = 汎用パルス  %6 = FM
+// チャンネルは最大256まで。行頭の %n,m で音源とチャンネルを切り替えます。
+// 詳細: https://keim.github.io/SiON/mmlref/sion_mml_reference_e.html
+
+%6 @0 v12 o5 l8 q6 cdefgab<c;
+%0 v8 o4 l4 q4 cegc;
+%2 v5 q0 l8 s24 rrrr c;
