@@ -520,7 +520,7 @@ namespace mml2vgmIDEx64
         {
             OpenFileDialog ofd = new OpenFileDialog();
 
-            ofd.Filter = "全てのサポートファイル(*.gwi;*.muc;*.mml;*.mdl;*.mus)|*.gwi;*.muc;*.mml;*.mdl;*.mus|gwiファイル(*.gwi)|*.gwi|mucファイル(*.muc)|*.muc|mmlファイル(*.mml)|*.mml|mdlファイル(*.mdl)|*.mdl|musファイル(*.mus)|*.mus|すべてのファイル(*.*)|*.*";
+            ofd.Filter = "全てのサポートファイル(*.gwi;*.muc;*.mml;*.mdl;*.mus;*.sionmml)|*.gwi;*.muc;*.mml;*.mdl;*.mus;*.sionmml|gwiファイル(*.gwi)|*.gwi|mucファイル(*.muc)|*.muc|mmlファイル(*.mml)|*.mml|mdlファイル(*.mdl)|*.mdl|musファイル(*.mus)|*.mus|sionmmlファイル(*.sionmml)|*.sionmml|すべてのファイル(*.*)|*.*";
             ofd.Title = "ファイルを開く";
             ofd.RestoreDirectory = true;
 
