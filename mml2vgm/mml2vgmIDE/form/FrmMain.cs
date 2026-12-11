@@ -4077,9 +4077,11 @@ namespace mml2vgmIDE
             }
 
             sionTraceTick++;
-            if ((sionTraceTick % 3) != 0) return;
 
             SionTrackInfo[] tracks = Audio.GetSionTracks();
+
+            // Everything follows the 16 ms UI timer (~60 fps).
+            if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
 
             IDockContent dc = GetActiveDockContent();
             if (dc != null && (dc is FrmEditor))
@@ -4090,8 +4092,6 @@ namespace mml2vgmIDE
                     UpdateSionTrace(fe, tracks);
                 }
             }
-
-            if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
         }
 
         private void ClearSionTrace()
@@ -4130,25 +4130,10 @@ namespace mml2vgmIDE
             List<Tuple<int, int>> ranges = new List<Tuple<int, int>>();
             foreach (SionTrackInfo t in tracks)
             {
-                if (t.srcPos < 0 || t.srcPos >= text.Length) continue;
-
-                int st = t.srcPos;
-                int en = st;
-                while (en < text.Length && en - st < 32)
-                {
-                    char c = text[en];
-                    if (char.IsWhiteSpace(c) || c == ';' || c == '|'
-                        || c == '[' || c == ']' || c == '%' || c == '#') break;
-                    en++;
-                }
-                if (en <= st) en = Math.Min(st + 1, text.Length);
-
-                bool duplicate = false;
-                foreach (Tuple<int, int> r in ranges)
-                {
-                    if (r.Item1 == st && r.Item2 == en) { duplicate = true; break; }
-                }
-                if (!duplicate) ranges.Add(Tuple.Create(st, en));
+                AddSionTraceRange(text, t.srcPos, ranges);
+                // Notes played from a macro definition: mark the token inside
+                // the definition as well as the channel's invocation site.
+                if (t.srcPos2 != t.srcPos) AddSionTraceRange(text, t.srcPos2, ranges);
             }
 
             ranges.Sort((a, b) => a.Item1 != b.Item1 ? a.Item1 - b.Item1 : a.Item2 - b.Item2);
@@ -4167,6 +4152,28 @@ namespace mml2vgmIDE
                 ac.Refresh();
             }
             catch (Exception) { }
+        }
+
+        private static void AddSionTraceRange(string text, int pos, List<Tuple<int, int>> ranges)
+        {
+            if (pos < 0 || pos >= text.Length) return;
+
+            int st = pos;
+            int en = st;
+            while (en < text.Length && en - st < 32)
+            {
+                char c = text[en];
+                if (char.IsWhiteSpace(c) || c == ';' || c == '|'
+                    || c == '[' || c == ']' || c == '%' || c == '#') break;
+                en++;
+            }
+            if (en <= st) en = Math.Min(st + 1, text.Length);
+
+            foreach (Tuple<int, int> r in ranges)
+            {
+                if (r.Item1 == st && r.Item2 == en) return;
+            }
+            ranges.Add(Tuple.Create(st, en));
         }
 
         private void ResumeNormalModeDisp()

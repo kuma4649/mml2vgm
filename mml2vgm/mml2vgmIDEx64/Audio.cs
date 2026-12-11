@@ -1040,6 +1040,21 @@ namespace mml2vgmIDEx64
         }
 
         /// <summary>Selects SiON MML text as the next playback source.</summary>
+        /// <summary>Mutes/unmutes one live SiON track (stable track id).</summary>
+        public static void SetSionTrackMute(int trackId, bool mute)
+        {
+            SionEngine engine = sionEngine;
+            if (!isSionMode || engine == null) return;
+            try
+            {
+                engine.SetTrackMute(trackId, mute);
+            }
+            catch (Exception ex)
+            {
+                Log.ForcedWrite(ex);
+            }
+        }
+
         public static void SetSionBuffer(EnmFileFormat format, string mml)
         {
             SetSionBuffer(format, mml, null);
@@ -1411,7 +1426,8 @@ namespace mml2vgmIDEx64
             {
                 SionEngine engine = new SionEngine();
                 engine.SetAutoStop(true);
-                engine.SetVolume(1.0);
+                // Slightly below unity so SiON sits under the other drivers.
+                engine.SetVolume(0.75);
 
                 SionSamples.Register(engine, sionMml, sionWorkPath, Log.Write);
 

@@ -36,6 +36,28 @@ namespace mml2vgmIDE
         /// <summary>UTF-16 offset into the original MML (macro output maps to the invocation).</summary>
         public int srcPos;
         public int isFinished;
+        /// <summary>`v` value (0..32).</summary>
+        public int volume;
+        /// <summary>`@v` master volume (0..128).</summary>
+        public int masterVolume;
+        /// <summary>`k` detune (-8192..8191, 64 = semitone).</summary>
+        public int detune;
+        /// <summary>`kt` key transpose in semitones.</summary>
+        public int noteShift;
+        /// <summary>`q` quantize (0..8).</summary>
+        public int quantize;
+        /// <summary>`p` pan (-64..64; 0 = center).</summary>
+        public int pan;
+        /// <summary>Last `l` value (1..1920).</summary>
+        public int length;
+        /// <summary>Remaining key-on ticks.</summary>
+        public int keyOnCounter;
+        /// <summary>Monotonic key-on counter (for meter triggers).</summary>
+        public int keyOnSequence;
+        /// <summary>UTF-16 offset inside the macro definition, or -1.</summary>
+        public int srcPos2;
+        /// <summary>1 when pan came from `@p` (fine), 0 when from `p`.</summary>
+        public int panIsFine;
     }
 
     internal static class SionNative
@@ -113,6 +135,9 @@ namespace mml2vgmIDE
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_track_info(IntPtr handle, int index, out SionTrackInfo info);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sion_engine_set_track_mute(IntPtr handle, int trackId, int mute);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_set_sound_reference(
@@ -253,6 +278,14 @@ namespace mml2vgmIDE
         public void SetAutoStop(bool enabled)
         {
             Run(delegate { SionNative.sion_engine_set_auto_stop(handle, enabled ? 1 : 0); });
+        }
+
+        public bool SetTrackMute(int trackId, bool mute)
+        {
+            if (handle == IntPtr.Zero) return false;
+            int ok = 0;
+            Run(delegate { ok = SionNative.sion_engine_set_track_mute(handle, trackId, mute ? 1 : 0); });
+            return ok != 0;
         }
 
         public bool IsPlaying
