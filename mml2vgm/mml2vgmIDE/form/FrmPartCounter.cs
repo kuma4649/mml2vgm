@@ -18,7 +18,10 @@ namespace mml2vgmIDE
         private Brush[][] meterBrush = new Brush[64][];
         private bool sionMode = false;
         private readonly Dictionary<int, int> sionRows = new Dictionary<int, int>();
-        private readonly Dictionary<int, int> sionLastType = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> sionMeterLevel = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> sionLastNoteSeq = new Dictionary<int, int>();
+        private readonly Dictionary<int, bool> sionMute = new Dictionary<int, bool>();
+        private readonly Dictionary<int, bool> sionSolo = new Dictionary<int, bool>();
         private static readonly string[] sionModuleNames = new string[]
         {
             "PSG", "APU", "Noise", "MA3", "SCC", "GenericPG", "FM", "PCM",
@@ -439,6 +442,12 @@ namespace mml2vgmIDE
         {
             string cellName = dgvPartCounter.Columns[e.ColumnIndex].Name;
 
+            if (sionMode && (cellName == "ClmMute" || cellName == "ClmSolo"))
+            {
+                ToggleSionMute(e.RowIndex, cellName == "ClmSolo");
+                return;
+            }
+
             if (cellName != "ClmMute" && cellName != "ClmSolo" && cellName != clmKBDAssign) return;
             switch (cellName)
             {
@@ -645,7 +654,10 @@ namespace mml2vgmIDE
             mmlParams = null;
             timer.Enabled = false;
             sionRows.Clear();
-            sionLastType.Clear();
+            sionMeterLevel.Clear();
+            sionLastNoteSeq.Clear();
+            sionMute.Clear();
+            sionSolo.Clear();
         }
 
         /// <summary>
@@ -679,21 +691,62 @@ namespace mml2vgmIDE
                         cells[4] = "SiON";
                         cells[5] = "-";
                         cells[6] = "-";
-                        cells[7] = -1;
-                        cells[8] = "SiON";
+                        cells[7] = 100000 + t.trackId;
+                        cells[8] = SionModuleName(t.moduleType);
                         AddPartCounter(cells);
                         rowIndex = dgvPartCounter.Rows.Count - 1;
                         sionRows[key] = rowIndex;
                     }
 
                     DataGridViewRow row = dgvPartCounter.Rows[rowIndex];
-                    SetSionCell(row, "ClmChip", SionModuleName(t.moduleType));
+                    SetSionCell(row, "ClmChip", "SiON");
+                    SetSionCell(row, "ClmPartType", SionModuleName(t.moduleType));
                     SetSionCell(row, "ClmInstrument", "@" + t.programNumber);
                     SetSionCell(row, "ClmNote", t.note >= 0 ? SionNoteName(t.note) : "-");
-                    SetSionCell(row, "ClmVolume", t.note >= 0 ? t.velocity.ToString() : "-");
-                    SetSionCell(row, "ClmExpression", t.note >= 0 ? t.expression.ToString() : "-");
+                    SetSionCell(row, "ClmVolume", t.volume.ToString() + "/" + t.masterVolume.ToString());
+                    SetSionCell(row, "ClmExpression", t.expression.ToString());
+                    SetSionCell(row, "ClmVelocity", t.velocity.ToString());
+                    SetSionCell(row, "ClmGateTime", "q" + t.quantize.ToString());
+                    string lengthText = Audio.GetSionTrackLengthText(t.trackId);
+                    SetSionCell(row, "ClmLength", string.IsNullOrEmpty(lengthText) ? "-" : lengthText);
+                    SetSionCell(row, "ClmDetune", SionSigned(t.detune));
+                    SetSionCell(row, "ClmKeyShift", SionSigned(t.noteShift) + " st");
+                    SetSionCell(row, "ClmPan", SionPanName(t.pan, t.panIsFine != 0));
+                    SetSionCell(row, "ClmMIDICh", "-");
+                    SetSionCell(row, "ClmEnvelope", "-");
+                    SetSionCell(row, "ClmEnvSw", "-");
+                    SetSionCell(row, "ClmLfoSw", "-");
+                    SetSionCell(row, "ClmLfo", "-");
+                    SetSionCell(row, "ClmHLfo", "-");
                     SetSionCell(row, "ClmMemo", "ch " + (t.channelNumber >= 0 ? t.channelNumber.ToString() : "-")
                         + " / " + (t.isFinished != 0 ? "end" : "live"));
+
+                    int lastSeq;
+                    sionLastNoteSeq.TryGetValue(key, out lastSeq);
+                    bool triggered = t.noteOnSequence != lastSeq;
+                    sionLastNoteSeq[key] = t.noteOnSequence;
+
+                    int level;
+                    sionMeterLevel.TryGetValue(key, out level);
+                    int target = 0;
+                    if (t.note >= 0 && t.isFinished == 0)
+                    {
+                        double vol = Math.Min(1.0, t.velocity / 512.0);
+                        double exp = Math.Min(1.0, t.expression / 128.0);
+                        double master = Math.Min(1.0, t.masterVolume / 128.0);
+                        // Perceptual scale so quiet SCC/PSG expression levels
+                        // still move the bar visibly.
+                        target = (int)Math.Round(255.0 * Math.Sqrt(vol * exp * (0.5 + 0.5 * master)));
+                    }
+                    // SCC/wave channels keep the channel keyed on without a
+                    // q-based key-on counter, so use the channel state too.
+                    bool held = t.note >= 0 && t.isFinished == 0
+                        && (t.keyOnCounter > 0 || t.isNoteOn != 0);
+                    if (triggered) level = target;          // attack
+                    else if (held) level = target;           // hold: steady, no sawtooth
+                    else level = Math.Max(level - 8, 0);     // key off: release shrink (60 fps)
+                    sionMeterLevel[key] = level;
+                    DrawSionMeter(row.Cells["ClmMeter"], level, key);
                 }
             }
             finally
@@ -719,6 +772,48 @@ namespace mml2vgmIDE
             if (note < 0) return "-";
             string[] names = { "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
             return names[note % 12] + (note / 12 - 1).ToString();
+        }
+
+        private static string SionSigned(int value)
+        {
+            return value > 0 ? "+" + value.ToString() : value.ToString();
+        }
+
+        private static string SionPanName(int pan, bool fine)
+        {
+            if (fine)
+            {
+                if (pan == 0) return "Center f(0)";
+                return pan < 0 ? "Left f(" + pan + ")" : "Right f(" + pan + ")";
+            }
+            int p = (int)Math.Round((pan + 64) / 16.0);
+            p = Math.Max(0, Math.Min(8, p));
+            if (p == 4) return "Center";
+            return p < 4 ? "Left (" + p + ")" : "Right (" + p + ")";
+        }
+
+        private void DrawSionMeter(DataGridViewCell cell, int level, int colorIndex)
+        {
+            DataGridViewImageCell img = cell as DataGridViewImageCell;
+            if (img == null || cell.Size.Width <= 0 || cell.Size.Height <= 0) return;
+            int cw = cell.Size.Width;
+            int ch = cell.Size.Height;
+            int x = 2;
+            int y = (int)((ch - 4) / 6.0) + 2;
+            int w = (int)((cw - 6) / 256.0 * level);
+            int h = (int)((ch - 4) / 6.0 * 4.0);
+            Bitmap canvas = new Bitmap(cw, ch);
+            using (Graphics g = Graphics.FromImage(canvas))
+            {
+                g.Clear(Color.Transparent);
+                if (w > 0)
+                {
+                    int col = Math.Abs(colorIndex) % meterBrush.Length;
+                    int idx = Math.Max(0, Math.Min(meterBrush[col].Length - 1, level));
+                    g.FillRectangle(meterBrush[col][idx], x, y, w, h);
+                }
+            }
+            img.Value = canvas;
         }
 
 
@@ -941,6 +1036,62 @@ namespace mml2vgmIDE
             refreshMuteSolo();
         }
 
+        private void ToggleSionMute(int rowIndex, bool solo)
+        {
+            if (rowIndex < 0)
+            {
+                sionMute.Clear();
+                sionSolo.Clear();
+            }
+            else
+            {
+                if (rowIndex >= dgvPartCounter.Rows.Count) return;
+                object k = dgvPartCounter.Rows[rowIndex].Cells["ClmMuteMngKey"].Value;
+                if (k == null) return;
+                int trackId = (int)k - 100000;
+                Dictionary<int, bool> map = solo ? sionSolo : sionMute;
+                bool current;
+                map.TryGetValue(trackId, out current);
+                map[trackId] = !current;
+            }
+            RefreshSionMute();
+        }
+
+        private void RefreshSionMute()
+        {
+            bool anySolo = false;
+            foreach (KeyValuePair<int, bool> kv in sionSolo)
+                if (kv.Value) { anySolo = true; break; }
+
+            foreach (DataGridViewRow row in dgvPartCounter.Rows)
+            {
+                object k = row.Cells["ClmMuteMngKey"].Value;
+                if (k == null) continue;
+                int trackId = (int)k - 100000;
+                bool mute, solo;
+                sionMute.TryGetValue(trackId, out mute);
+                sionSolo.TryGetValue(trackId, out solo);
+                bool effective = anySolo ? !solo : mute;
+
+                Color rowBack = solo
+                    ? Color.FromArgb(setting.ColorScheme.PartCounter_SOLOROW_BackColor)
+                    : Color.FromArgb(setting.ColorScheme.PartCounter_BackColor);
+                foreach (DataGridViewCell cell in row.Cells)
+                    cell.Style.BackColor = rowBack;
+
+                row.Cells["ClmMute"].Value = mute ? "M" : "";
+                row.Cells["ClmMute"].Style.BackColor = mute
+                    ? Color.FromArgb(setting.ColorScheme.PartCounter_MUTE_BackColor)
+                    : Color.Empty;
+                row.Cells["ClmSolo"].Value = solo ? "S" : "";
+                row.Cells["ClmSolo"].Style.BackColor = solo
+                    ? Color.FromArgb(setting.ColorScheme.PartCounter_SOLO_BackColor)
+                    : Color.Empty;
+
+                Audio.SetSionTrackMute(trackId, effective);
+            }
+        }
+
         public void refreshMuteSolo()
         {
             int partKey;
@@ -950,6 +1101,7 @@ namespace mml2vgmIDE
             {
                 partKey = (int)row.Cells[dgvPartCounter.Columns["ClmMuteMngKey"].Index].Value;
                 ms = muteManager.GetStatus(partKey);
+                if (ms == null) continue;
                 //if (SoloMode)
                 {
                     foreach (DataGridViewCell cell in row.Cells)

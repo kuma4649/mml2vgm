@@ -36,6 +36,32 @@ namespace mml2vgmIDE
         /// <summary>UTF-16 offset into the original MML (macro output maps to the invocation).</summary>
         public int srcPos;
         public int isFinished;
+        /// <summary>`v` value (0..32).</summary>
+        public int volume;
+        /// <summary>`@v` master volume (0..128).</summary>
+        public int masterVolume;
+        /// <summary>`k` detune (-8192..8191, 64 = semitone).</summary>
+        public int detune;
+        /// <summary>`kt` key transpose in semitones.</summary>
+        public int noteShift;
+        /// <summary>`q` quantize (0..8).</summary>
+        public int quantize;
+        /// <summary>`p` pan (-64..64; 0 = center).</summary>
+        public int pan;
+        /// <summary>Last `l` value (1..1920).</summary>
+        public int length;
+        /// <summary>Remaining key-on ticks.</summary>
+        public int keyOnCounter;
+        /// <summary>Monotonic key-on counter (for meter triggers).</summary>
+        public int keyOnSequence;
+        /// <summary>UTF-16 offset inside the macro definition, or -1.</summary>
+        public int srcPos2;
+        /// <summary>1 when pan came from `@p` (fine), 0 when from `p`.</summary>
+        public int panIsFine;
+        /// <summary>Monotonic count of sequenced notes (includes slurs).</summary>
+        public int noteOnSequence;
+        /// <summary>1 while the channel's current note is keyed on.</summary>
+        public int isNoteOn;
     }
 
     internal static class SionNative
@@ -106,6 +132,9 @@ namespace mml2vgmIDE
         internal static extern int sion_engine_message(int index, byte[] buffer, int capacity);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sion_engine_message_src_pos(int index);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_version(byte[] buffer, int capacity);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
@@ -113,6 +142,12 @@ namespace mml2vgmIDE
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_track_info(IntPtr handle, int index, out SionTrackInfo info);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sion_engine_set_track_mute(IntPtr handle, int trackId, int mute);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sion_engine_track_length_text(IntPtr handle, int trackId, StringBuilder buffer, int bufferLength);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_set_sound_reference(
@@ -255,6 +290,22 @@ namespace mml2vgmIDE
             Run(delegate { SionNative.sion_engine_set_auto_stop(handle, enabled ? 1 : 0); });
         }
 
+        /// <summary>Current note length as MML fractions (e.g. "4.", "8").</summary>
+        public string GetTrackLengthText(int trackId)
+        {
+            StringBuilder sb = new StringBuilder(64);
+            Run(delegate { SionNative.sion_engine_track_length_text(handle, trackId, sb, sb.Capacity); });
+            return sb.ToString();
+        }
+
+        public bool SetTrackMute(int trackId, bool mute)
+        {
+            if (handle == IntPtr.Zero) return false;
+            int ok = 0;
+            Run(delegate { ok = SionNative.sion_engine_set_track_mute(handle, trackId, mute ? 1 : 0); });
+            return ok != 0;
+        }
+
         public bool IsPlaying
         {
             get
@@ -314,6 +365,14 @@ namespace mml2vgmIDE
             return result ?? new string[0];
         }
 
+        /// <summary>UTF-16 source offsets parallel to <see cref="GetMessages"/> (-1 = unknown).</summary>
+        public int[] GetMessagePositions()
+        {
+            int[] result = null;
+            Run(delegate { result = ReadMessagePositions(); });
+            return result ?? new int[0];
+        }
+
         /// <summary>Live tracks (SiON channels) with their current module/note.</summary>
         public SionTrackInfo[] GetTracks()
         {
@@ -361,6 +420,16 @@ namespace mml2vgmIDE
         public void ClearSoundReferences()
         {
             Run(delegate { SionNative.sion_engine_clear_sound_references(handle); });
+        }
+
+        private static int[] ReadMessagePositions()
+        {
+            int count = SionNative.sion_engine_message_count();
+            if (count <= 0) return new int[0];
+            int[] list = new int[count];
+            for (int i = 0; i < count; i++)
+                list[i] = SionNative.sion_engine_message_src_pos(i);
+            return list;
         }
 
         private static string[] ReadMessages()

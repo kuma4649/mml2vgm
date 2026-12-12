@@ -26,6 +26,7 @@ namespace mml2vgmIDEx64
         private Mml2vgm mv = null;
         private string sionCompiledMml = null;
         private string[] sionCompileMessages = null;
+        private int[] sionCompilePositions = null;
         private List<Tuple<int, int>> sionTraceRanges = new List<Tuple<int, int>>();
         private string sionTraceKey = "";
         private int sionTraceTick = 0;
@@ -2367,6 +2368,7 @@ namespace mml2vgmIDEx64
                     });
                     isSuccess = engine.Compile(mml);
                     sionCompileMessages = engine.GetMessages();
+                    sionCompilePositions = engine.GetMessagePositions();
                     sionCompiledMml = mml;
                 }
             }
@@ -2374,6 +2376,7 @@ namespace mml2vgmIDEx64
             {
                 Corex64.Log.ForcedWrite(ex);
                 sionCompileMessages = new string[] { "ERROR: " + ex.Message };
+                sionCompilePositions = null;
                 sionCompiledMml = null;
                 isSuccess = false;
             }
@@ -2387,6 +2390,16 @@ namespace mml2vgmIDEx64
             Corex64.Log.Close();
         }
 
+        private static int SionLineFromOffset(string text, int pos)
+        {
+            if (text == null || pos < 0) return -1;
+            if (pos > text.Length) pos = text.Length;
+            int line = 1;
+            for (int i = 0; i < pos; i++)
+                if (text[i] == '\n') line++;
+            return line;
+        }
+
         private void finishedCompileSION()
         {
             Document doc = null;
@@ -2397,9 +2410,14 @@ namespace mml2vgmIDEx64
 
             if (sionCompileMessages != null)
             {
-                foreach (string message in sionCompileMessages)
+                for (int sionMsgIndex = 0; sionMsgIndex < sionCompileMessages.Length; sionMsgIndex++)
                 {
+                    string message = sionCompileMessages[sionMsgIndex];
                     if (string.IsNullOrEmpty(message)) continue;
+
+                    int srcPos = sionCompilePositions != null && sionMsgIndex < sionCompilePositions.Length
+                        ? sionCompilePositions[sionMsgIndex] : -1;
+                    int srcLine = SionLineFromOffset(sionCompiledMml, srcPos);
 
                     string[] lines = message.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
                     foreach (string raw in lines)
@@ -2419,15 +2437,15 @@ namespace mml2vgmIDEx64
                         frmErrorList.dataGridView1.Rows.Add(
                             isWarning ? "Warning" : "Error",
                             doc != null ? doc.gwiFullPath : "-",
-                            "-",
+                            srcLine > 0 ? srcLine.ToString() : "-",
                             body);
                         if (!isWarning)
                         {
-                            msgBox.setErrMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", -1, -1, 0, body));
+                            msgBox.setErrMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", srcLine, -1, 0, body));
                         }
                         else
                         {
-                            msgBox.setWrnMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", -1, -1, 0, body));
+                            msgBox.setWrnMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", srcLine, -1, 0, body));
                         }
                     }
                 }
@@ -4715,9 +4733,11 @@ namespace mml2vgmIDEx64
             }
 
             sionTraceTick++;
-            if ((sionTraceTick % 3) != 0) return;
 
             SionTrackInfo[] tracks = Audio.GetSionTracks();
+
+            // Everything follows the 16 ms UI timer (~60 fps).
+            if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
 
             IDockContent dc = GetActiveDockContent();
             if (dc != null && (dc is FrmEditor))
@@ -4728,8 +4748,6 @@ namespace mml2vgmIDEx64
                     UpdateSionTrace(fe, tracks);
                 }
             }
-
-            if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
         }
 
         private void ClearSionTrace()
@@ -4768,25 +4786,10 @@ namespace mml2vgmIDEx64
             List<Tuple<int, int>> ranges = new List<Tuple<int, int>>();
             foreach (SionTrackInfo t in tracks)
             {
-                if (t.srcPos < 0 || t.srcPos >= text.Length) continue;
-
-                int st = t.srcPos;
-                int en = st;
-                while (en < text.Length && en - st < 32)
-                {
-                    char c = text[en];
-                    if (char.IsWhiteSpace(c) || c == ';' || c == '|'
-                        || c == '[' || c == ']' || c == '%' || c == '#') break;
-                    en++;
-                }
-                if (en <= st) en = Math.Min(st + 1, text.Length);
-
-                bool duplicate = false;
-                foreach (Tuple<int, int> r in ranges)
-                {
-                    if (r.Item1 == st && r.Item2 == en) { duplicate = true; break; }
-                }
-                if (!duplicate) ranges.Add(Tuple.Create(st, en));
+                AddSionTraceRange(text, t.srcPos, ranges);
+                // Notes played from a macro definition: mark the token inside
+                // the definition as well as the channel's invocation site.
+                if (t.srcPos2 != t.srcPos) AddSionTraceRange(text, t.srcPos2, ranges);
             }
 
             ranges.Sort((a, b) => a.Item1 != b.Item1 ? a.Item1 - b.Item1 : a.Item2 - b.Item2);
@@ -4805,6 +4808,28 @@ namespace mml2vgmIDEx64
                 ac.Refresh();
             }
             catch (Exception) { }
+        }
+
+        private static void AddSionTraceRange(string text, int pos, List<Tuple<int, int>> ranges)
+        {
+            if (pos < 0 || pos >= text.Length) return;
+
+            int st = pos;
+            int en = st;
+            while (en < text.Length && en - st < 32)
+            {
+                char c = text[en];
+                if (char.IsWhiteSpace(c) || c == ';' || c == '|'
+                    || c == '[' || c == ']' || c == '%' || c == '#') break;
+                en++;
+            }
+            if (en <= st) en = Math.Min(st + 1, text.Length);
+
+            foreach (Tuple<int, int> r in ranges)
+            {
+                if (r.Item1 == st && r.Item2 == en) return;
+            }
+            ranges.Add(Tuple.Create(st, en));
         }
 
         private void ResumeNormalModeDisp()
