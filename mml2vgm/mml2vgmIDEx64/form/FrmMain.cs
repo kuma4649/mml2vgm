@@ -26,6 +26,7 @@ namespace mml2vgmIDEx64
         private Mml2vgm mv = null;
         private string sionCompiledMml = null;
         private string[] sionCompileMessages = null;
+        private int[] sionCompilePositions = null;
         private List<Tuple<int, int>> sionTraceRanges = new List<Tuple<int, int>>();
         private string sionTraceKey = "";
         private int sionTraceTick = 0;
@@ -2367,6 +2368,7 @@ namespace mml2vgmIDEx64
                     });
                     isSuccess = engine.Compile(mml);
                     sionCompileMessages = engine.GetMessages();
+                    sionCompilePositions = engine.GetMessagePositions();
                     sionCompiledMml = mml;
                 }
             }
@@ -2374,6 +2376,7 @@ namespace mml2vgmIDEx64
             {
                 Corex64.Log.ForcedWrite(ex);
                 sionCompileMessages = new string[] { "ERROR: " + ex.Message };
+                sionCompilePositions = null;
                 sionCompiledMml = null;
                 isSuccess = false;
             }
@@ -2387,6 +2390,16 @@ namespace mml2vgmIDEx64
             Corex64.Log.Close();
         }
 
+        private static int SionLineFromOffset(string text, int pos)
+        {
+            if (text == null || pos < 0) return -1;
+            if (pos > text.Length) pos = text.Length;
+            int line = 1;
+            for (int i = 0; i < pos; i++)
+                if (text[i] == '\n') line++;
+            return line;
+        }
+
         private void finishedCompileSION()
         {
             Document doc = null;
@@ -2397,9 +2410,14 @@ namespace mml2vgmIDEx64
 
             if (sionCompileMessages != null)
             {
-                foreach (string message in sionCompileMessages)
+                for (int sionMsgIndex = 0; sionMsgIndex < sionCompileMessages.Length; sionMsgIndex++)
                 {
+                    string message = sionCompileMessages[sionMsgIndex];
                     if (string.IsNullOrEmpty(message)) continue;
+
+                    int srcPos = sionCompilePositions != null && sionMsgIndex < sionCompilePositions.Length
+                        ? sionCompilePositions[sionMsgIndex] : -1;
+                    int srcLine = SionLineFromOffset(sionCompiledMml, srcPos);
 
                     string[] lines = message.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
                     foreach (string raw in lines)
@@ -2419,15 +2437,15 @@ namespace mml2vgmIDEx64
                         frmErrorList.dataGridView1.Rows.Add(
                             isWarning ? "Warning" : "Error",
                             doc != null ? doc.gwiFullPath : "-",
-                            "-",
+                            srcLine > 0 ? srcLine.ToString() : "-",
                             body);
                         if (!isWarning)
                         {
-                            msgBox.setErrMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", -1, -1, 0, body));
+                            msgBox.setErrMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", srcLine, -1, 0, body));
                         }
                         else
                         {
-                            msgBox.setWrnMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", -1, -1, 0, body));
+                            msgBox.setWrnMsg(new msgInfo(doc != null ? (object)doc.editor : null, "", srcLine, -1, 0, body));
                         }
                     }
                 }

@@ -128,6 +128,9 @@ namespace mml2vgmIDE
         internal static extern int sion_engine_message(int index, byte[] buffer, int capacity);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sion_engine_message_src_pos(int index);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_version(byte[] buffer, int capacity);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
@@ -347,6 +350,14 @@ namespace mml2vgmIDE
             return result ?? new string[0];
         }
 
+        /// <summary>UTF-16 source offsets parallel to <see cref="GetMessages"/> (-1 = unknown).</summary>
+        public int[] GetMessagePositions()
+        {
+            int[] result = null;
+            Run(delegate { result = ReadMessagePositions(); });
+            return result ?? new int[0];
+        }
+
         /// <summary>Live tracks (SiON channels) with their current module/note.</summary>
         public SionTrackInfo[] GetTracks()
         {
@@ -394,6 +405,16 @@ namespace mml2vgmIDE
         public void ClearSoundReferences()
         {
             Run(delegate { SionNative.sion_engine_clear_sound_references(handle); });
+        }
+
+        private static int[] ReadMessagePositions()
+        {
+            int count = SionNative.sion_engine_message_count();
+            if (count <= 0) return new int[0];
+            int[] list = new int[count];
+            for (int i = 0; i < count; i++)
+                list[i] = SionNative.sion_engine_message_src_pos(i);
+            return list;
         }
 
         private static string[] ReadMessages()
