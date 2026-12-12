@@ -62,6 +62,10 @@ namespace mml2vgmIDEx64
         public int noteOnSequence;
         /// <summary>1 while the channel's current note is keyed on.</summary>
         public int isNoteOn;
+        /// <summary>Total compiled length of the track's sequence, in ticks.</summary>
+        public int tickCount;
+        /// <summary>Instrument family: 0=#@, 1=OPM, 2=OPN, 3=OPL, 4=OPX, 5=MA, 6=AL.</summary>
+        public int voiceKind;
     }
 
     internal static class SionNative

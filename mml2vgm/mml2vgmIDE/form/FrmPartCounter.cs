@@ -692,7 +692,7 @@ namespace mml2vgmIDE
                         cells[5] = "-";
                         cells[6] = "-";
                         cells[7] = 100000 + t.trackId;
-                        cells[8] = SionModuleName(t.moduleType);
+                        cells[8] = SionModuleName(t.moduleType, t.voiceKind);
                         AddPartCounter(cells);
                         rowIndex = dgvPartCounter.Rows.Count - 1;
                         sionRows[key] = rowIndex;
@@ -700,7 +700,7 @@ namespace mml2vgmIDE
 
                     DataGridViewRow row = dgvPartCounter.Rows[rowIndex];
                     SetSionCell(row, "ClmChip", "SiON");
-                    SetSionCell(row, "ClmPartType", SionModuleName(t.moduleType));
+                    SetSionCell(row, "ClmPartType", SionModuleName(t.moduleType, t.voiceKind));
                     SetSionCell(row, "ClmInstrument", "@" + t.programNumber);
                     SetSionCell(row, "ClmNote", t.note >= 0 ? SionNoteName(t.note) : "-");
                     SetSionCell(row, "ClmVolume", t.volume.ToString() + "/" + t.masterVolume.ToString());
@@ -709,6 +709,7 @@ namespace mml2vgmIDE
                     SetSionCell(row, "ClmGateTime", "q" + t.quantize.ToString());
                     string lengthText = Audio.GetSionTrackLengthText(t.trackId);
                     SetSionCell(row, "ClmLength", string.IsNullOrEmpty(lengthText) ? "-" : lengthText);
+                    SetSionCell(row, "ClmCounter", t.tickCount > 0 ? t.tickCount.ToString() : "-");
                     SetSionCell(row, "ClmDetune", SionSigned(t.detune));
                     SetSionCell(row, "ClmKeyShift", SionSigned(t.noteShift) + " st");
                     SetSionCell(row, "ClmPan", SionPanName(t.pan, t.panIsFine != 0));
@@ -760,8 +761,13 @@ namespace mml2vgmIDE
             if (dgvPartCounter.Columns.Contains(column)) row.Cells[column].Value = value;
         }
 
-        private static string SionModuleName(int moduleType)
+        private static string SionModuleName(int moduleType, int voiceKind)
         {
+            if (moduleType == 6 && voiceKind >= 1 && voiceKind <= 5)
+            {
+                string[] kinds = { "", "FM(OPM)", "FM(OPN)", "FM(OPL)", "FM(OPX)", "FM(MA3)" };
+                return kinds[voiceKind];
+            }
             if (moduleType >= 0 && moduleType < sionModuleNames.Length)
                 return sionModuleNames[moduleType];
             return "MOD" + moduleType;
