@@ -147,6 +147,9 @@ namespace mml2vgmIDE
         internal static extern int sion_engine_set_track_mute(IntPtr handle, int trackId, int mute);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sion_engine_track_length_text(IntPtr handle, int trackId, StringBuilder buffer, int bufferLength);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sion_engine_set_sound_reference(
             IntPtr handle, byte[] id, UIntPtr idLength,
             float[] samples, int frames, int channels);
@@ -285,6 +288,14 @@ namespace mml2vgmIDE
         public void SetAutoStop(bool enabled)
         {
             Run(delegate { SionNative.sion_engine_set_auto_stop(handle, enabled ? 1 : 0); });
+        }
+
+        /// <summary>Current note length as MML fractions (e.g. "4.", "8").</summary>
+        public string GetTrackLengthText(int trackId)
+        {
+            StringBuilder sb = new StringBuilder(64);
+            Run(delegate { SionNative.sion_engine_track_length_text(handle, trackId, sb, sb.Capacity); });
+            return sb.ToString();
         }
 
         public bool SetTrackMute(int trackId, bool mute)

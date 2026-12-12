@@ -122,6 +122,14 @@ namespace mml2vgmIDEx64
         // SiON (libsion.dll) playback state. SiON synthesizes PCM itself, so
         // it bypasses MDSound: the audio callback asks the engine for a block.
         private static SionEngine sionEngine = null;
+
+        /// <summary>Current note length of a SiON track as MML fractions.</summary>
+        public static string GetSionTrackLengthText(int trackId)
+        {
+            SionEngine engine = sionEngine;
+            if (engine == null) return null;
+            return engine.GetTrackLengthText(trackId);
+        }
         private static string sionMml = null;
         private static string sionWorkPath = null;
         private static bool sionMode = false;

@@ -707,7 +707,8 @@ namespace mml2vgmIDE
                     SetSionCell(row, "ClmExpression", t.expression.ToString());
                     SetSionCell(row, "ClmVelocity", t.velocity.ToString());
                     SetSionCell(row, "ClmGateTime", "q" + t.quantize.ToString());
-                    SetSionCell(row, "ClmLength", "l" + t.length.ToString());
+                    string lengthText = Audio.GetSionTrackLengthText(t.trackId);
+                    SetSionCell(row, "ClmLength", string.IsNullOrEmpty(lengthText) ? "-" : lengthText);
                     SetSionCell(row, "ClmDetune", SionSigned(t.detune));
                     SetSionCell(row, "ClmKeyShift", SionSigned(t.noteShift) + " st");
                     SetSionCell(row, "ClmPan", SionPanName(t.pan, t.panIsFine != 0));
