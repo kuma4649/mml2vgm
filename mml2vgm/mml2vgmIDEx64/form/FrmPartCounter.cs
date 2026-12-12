@@ -750,14 +750,15 @@ namespace mml2vgmIDEx64
                         cells[5] = "-";
                         cells[6] = "-";
                         cells[7] = 100000 + t.trackId;
-                        cells[8] = "SiON";
+                        cells[8] = SionModuleName(t.moduleType);
                         AddPartCounter(cells);
                         rowIndex = dgvPartCounter.Rows.Count - 1;
                         sionRows[key] = rowIndex;
                     }
 
                     DataGridViewRow row = dgvPartCounter.Rows[rowIndex];
-                    SetSionCell(row, "ClmChip", SionModuleName(t.moduleType));
+                    SetSionCell(row, "ClmChip", "SiON");
+                    SetSionCell(row, "ClmPartType", SionModuleName(t.moduleType));
                     SetSionCell(row, "ClmInstrument", "@" + t.programNumber);
                     SetSionCell(row, "ClmNote", t.note >= 0 ? SionNoteName(t.note) : "-");
                     SetSionCell(row, "ClmVolume", t.volume.ToString() + "/" + t.masterVolume.ToString());
