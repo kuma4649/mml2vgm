@@ -58,6 +58,10 @@ namespace mml2vgmIDE
         public int srcPos2;
         /// <summary>1 when pan came from `@p` (fine), 0 when from `p`.</summary>
         public int panIsFine;
+        /// <summary>Monotonic count of sequenced notes (includes slurs).</summary>
+        public int noteOnSequence;
+        /// <summary>1 while the channel's current note is keyed on.</summary>
+        public int isNoteOn;
     }
 
     internal static class SionNative

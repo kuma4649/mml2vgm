@@ -21,7 +21,7 @@ namespace mml2vgmIDEx64
         private bool sionMode = false;
         private readonly Dictionary<int, int> sionRows = new Dictionary<int, int>();
         private readonly Dictionary<int, int> sionMeterLevel = new Dictionary<int, int>();
-        private readonly Dictionary<int, int> sionLastKeyOnSeq = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> sionLastNoteSeq = new Dictionary<int, int>();
         private readonly Dictionary<int, bool> sionMute = new Dictionary<int, bool>();
         private readonly Dictionary<int, bool> sionSolo = new Dictionary<int, bool>();
         private static readonly string[] sionModuleNames = new string[]
@@ -713,7 +713,7 @@ namespace mml2vgmIDEx64
             timer.Enabled = false;
             sionRows.Clear();
             sionMeterLevel.Clear();
-            sionLastKeyOnSeq.Clear();
+            sionLastNoteSeq.Clear();
             sionMute.Clear();
             sionSolo.Clear();
         }
@@ -778,9 +778,9 @@ namespace mml2vgmIDEx64
                         + " / " + (t.isFinished != 0 ? "end" : "live"));
 
                     int lastSeq;
-                    sionLastKeyOnSeq.TryGetValue(key, out lastSeq);
-                    bool triggered = t.keyOnSequence != lastSeq;
-                    sionLastKeyOnSeq[key] = t.keyOnSequence;
+                    sionLastNoteSeq.TryGetValue(key, out lastSeq);
+                    bool triggered = t.noteOnSequence != lastSeq;
+                    sionLastNoteSeq[key] = t.noteOnSequence;
 
                     int level;
                     sionMeterLevel.TryGetValue(key, out level);
@@ -789,9 +789,15 @@ namespace mml2vgmIDEx64
                     {
                         double vol = Math.Min(1.0, t.velocity / 512.0);
                         double exp = Math.Min(1.0, t.expression / 128.0);
-                        target = (int)Math.Round(255.0 * vol * exp);
+                        double master = Math.Min(1.0, t.masterVolume / 128.0);
+                        // Perceptual scale so quiet SCC/PSG expression levels
+                        // still move the bar visibly.
+                        target = (int)Math.Round(255.0 * Math.Sqrt(vol * exp * (0.5 + 0.5 * master)));
                     }
-                    bool held = t.note >= 0 && t.isFinished == 0 && t.keyOnCounter > 0;
+                    // SCC/wave channels keep the channel keyed on without a
+                    // q-based key-on counter, so use the channel state too.
+                    bool held = t.note >= 0 && t.isFinished == 0
+                        && (t.keyOnCounter > 0 || t.isNoteOn != 0);
                     if (triggered) level = target;          // attack
                     else if (held) level = target;           // hold: steady, no sawtooth
                     else level = Math.Max(level - 8, 0);     // key off: release shrink (60 fps)
