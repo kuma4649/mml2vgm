@@ -120,6 +120,14 @@ namespace mml2vgmIDE
         // SiON (libsion.dll) playback state. SiON synthesizes PCM itself, so
         // it bypasses MDSound: the audio callback asks the engine for a block.
         private static SionEngine sionEngine = null;
+
+        /// <summary>Current note length of a SiON track as MML fractions.</summary>
+        public static string GetSionTrackLengthText(int trackId)
+        {
+            SionEngine engine = sionEngine;
+            if (engine == null) return null;
+            return engine.GetTrackLengthText(trackId);
+        }
         private static string sionMml = null;
         private static string sionWorkPath = null;
         private static bool sionMode = false;
@@ -984,6 +992,21 @@ namespace mml2vgmIDE
         }
 
         /// <summary>Selects SiON MML text as the next playback source.</summary>
+        /// <summary>Mutes/unmutes one live SiON track (stable track id).</summary>
+        public static void SetSionTrackMute(int trackId, bool mute)
+        {
+            SionEngine engine = sionEngine;
+            if (!isSionMode || engine == null) return;
+            try
+            {
+                engine.SetTrackMute(trackId, mute);
+            }
+            catch (Exception ex)
+            {
+                log.ForcedWrite(ex);
+            }
+        }
+
         public static void SetSionBuffer(EnmFileFormat format, string mml)
         {
             SetSionBuffer(format, mml, null);
@@ -1327,7 +1350,8 @@ namespace mml2vgmIDE
             {
                 SionEngine engine = new SionEngine();
                 engine.SetAutoStop(true);
-                engine.SetVolume(1.0);
+                // Slightly below unity so SiON sits under the other drivers.
+                engine.SetVolume(0.65);
 
                 SionSamples.Register(engine, sionMml, sionWorkPath, log.Write);
 

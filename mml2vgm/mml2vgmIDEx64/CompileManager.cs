@@ -154,6 +154,7 @@ namespace mml2vgmIDEx64
             msgBox.clear();
 
             string[] messages = null;
+            int[] positions = null;
             bool isSuccess = true;
             try
             {
@@ -161,6 +162,7 @@ namespace mml2vgmIDEx64
                 {
                     isSuccess = engine.Compile(qi.srcText == null ? "" : qi.srcText);
                     messages = engine.GetMessages();
+                    positions = engine.GetMessagePositions();
                 }
             }
             catch
@@ -176,9 +178,12 @@ namespace mml2vgmIDEx64
             List<msgInfo> wrns = new List<msgInfo>();
             if (messages != null)
             {
-                foreach (string message in messages)
+                for (int msgIndex = 0; msgIndex < messages.Length; msgIndex++)
                 {
+                    string message = messages[msgIndex];
                     if (string.IsNullOrEmpty(message)) continue;
+                    int srcLine = positions != null && msgIndex < positions.Length
+                        ? SionLineFromOffset(qi.srcText, positions[msgIndex]) : -1;
                     string[] lines = message.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
                     foreach (string raw in lines)
                     {
@@ -187,7 +192,7 @@ namespace mml2vgmIDEx64
                         bool warning = line.StartsWith("WARNING:");
                         if (!warning && !line.StartsWith("ERROR:")) continue;
                         string body = line.Substring(line.IndexOf(':') + 1).Trim();
-                        msgInfo mi = new msgInfo(null, "", -1, -1, 0, body);
+                        msgInfo mi = new msgInfo(null, "", srcLine, -1, 0, body);
                         if (warning) wrns.Add(mi); else errs.Add(mi);
                     }
                 }
@@ -195,6 +200,16 @@ namespace mml2vgmIDEx64
 
             qi.doc.errBox = errs.ToArray();
             qi.doc.wrnBox = wrns.ToArray();
+        }
+
+        private static int SionLineFromOffset(string text, int pos)
+        {
+            if (text == null || pos < 0) return -1;
+            if (pos > text.Length) pos = text.Length;
+            int line = 1;
+            for (int i = 0; i < pos; i++)
+                if (text[i] == '\n') line++;
+            return line;
         }
 
         private void Compile_MDL(queItem qi)
