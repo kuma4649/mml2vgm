@@ -1442,7 +1442,7 @@ namespace mml2vgmIDEx64
                 SionEngine engine = new SionEngine();
                 engine.SetAutoStop(true);
                 // Slightly below unity so SiON sits under the other drivers.
-                engine.SetVolume(0.65);
+                engine.SetVolume(0.5);
 
                 SionSamples.Register(engine, sionMml, sionWorkPath, Log.Write);
 
