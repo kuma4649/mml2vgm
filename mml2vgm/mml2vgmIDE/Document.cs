@@ -208,25 +208,8 @@ namespace mml2vgmIDE
             path1 = string.IsNullOrEmpty(path1) ? gwiFullPath : path1;
             TreeNode tn = new TreeNode(path1, 1, 1);
             gwiTree = tn;
-            tn.Expand();
-            TreeNode ts = new TreeNode();
-            DirectoryInfo dm = new DirectoryInfo(path1);
-
-            try
-            {
-                foreach (DirectoryInfo ds in dm.GetDirectories())
-                {
-                    ts = new TreeNode(ds.Name, 1, 1);
-                    ts.Nodes.Add("!dmy");
-                    tn.Nodes.Add(ts);
-                }
-                foreach (FileInfo fi in dm.GetFiles())
-                {
-                    ts = new TreeNode(fi.Name, 0, 0);
-                    tn.Nodes.Add(ts);
-                }
-            }
-            catch { }
+            // Populate lazily when the folder tree is actually shown/expanded.
+            tn.Nodes.Add("!dmy");
 
         }
     }

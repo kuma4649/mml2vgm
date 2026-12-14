@@ -991,6 +991,13 @@ namespace mml2vgmIDE
             }
         }
 
+        /// <summary>Applies a part-counter channel mute to the active chip.</summary>
+        public static void SetChipChannelMute(Chip chip, int ch, bool mute)
+        {
+            if (chip == null || chipRegister == null) return;
+            chipRegister.SetChannelMute(chip, ch, mute);
+        }
+
         /// <summary>Selects SiON MML text as the next playback source.</summary>
         /// <summary>Mutes/unmutes one live SiON track (stable track id).</summary>
         public static void SetSionTrackMute(int trackId, bool mute)

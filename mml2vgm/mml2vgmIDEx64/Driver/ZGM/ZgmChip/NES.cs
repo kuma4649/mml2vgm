@@ -5,7 +5,7 @@ namespace mml2vgmIDEx64.Driver.ZGM.ZgmChip
 {
     public class NES : ZgmChip
     {
-        public NES(ChipRegister chipRegister, Setting setting, outDatum[] vgmBuf) : base(5)
+        public NES(ChipRegister chipRegister, Setting setting, outDatum[] vgmBuf) : base(6)
         {
             this.chipRegister = chipRegister;
             this.setting = setting;

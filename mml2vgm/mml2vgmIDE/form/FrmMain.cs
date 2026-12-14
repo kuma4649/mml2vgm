@@ -593,7 +593,7 @@ namespace mml2vgmIDE
 
         public void refreshFolderTreeView()
         {
-            frmFolderTree.refresh();
+            frmFolderTree.refresh(true);
             //UpdateFolderTree();
         }
 
@@ -1446,11 +1446,7 @@ namespace mml2vgmIDE
             dc.editor.main = this;
             dc.editor.document = dc;
 
-            frmFolderTree.tvFolderTree.Nodes.Clear();
-            frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-            string path1 = Path.GetDirectoryName(dc.gwiFullPath);
-            path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-            frmFolderTree.basePath = path1;
+            if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
             FormBox.Add(dc.editor);
             DocumentBox.Add(dc);
@@ -1481,11 +1477,7 @@ namespace mml2vgmIDE
             dc.editor.main = this;
             dc.editor.document = dc;
 
-            frmFolderTree.tvFolderTree.Nodes.Clear();
-            frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-            string path1 = System.IO.Path.GetDirectoryName(dc.gwiFullPath);
-            path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-            frmFolderTree.basePath = path1;
+            if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
             FormBox.Add(dc.editor);
             DocumentBox.Add(dc);
@@ -1886,11 +1878,7 @@ namespace mml2vgmIDE
                 dc.editor.document = dc;
                 dc.parentFullPath = parentFullPath;
 
-                frmFolderTree.tvFolderTree.Nodes.Clear();
-                frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-                path1 = System.IO.Path.GetDirectoryName(dc.gwiFullPath);
-                path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-                frmFolderTree.basePath = path1;
+                if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
                 FormBox.Add(dc.editor);
                 DocumentBox.Add(dc);
@@ -2943,6 +2931,28 @@ namespace mml2vgmIDE
             UpdateControl();
         }
 
+        /// <summary>
+        /// Points the folder tree at the document's folder. Returns true only
+        /// when the folder actually changed; documents sharing a folder keep
+        /// the existing tree (and its expansion state) instead of re-scanning.
+        /// </summary>
+        private bool SetFolderTreeRoot(Document d)
+        {
+            if (d == null) return false;
+
+            string path1 = Path.GetDirectoryName(d.gwiFullPath);
+            path1 = string.IsNullOrEmpty(path1) ? d.gwiFullPath : path1;
+
+            if (frmFolderTree.tvFolderTree.Nodes.Count > 0
+                && string.Equals(frmFolderTree.basePath, path1, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            frmFolderTree.basePath = path1;
+            frmFolderTree.tvFolderTree.Nodes.Clear();
+            frmFolderTree.tvFolderTree.Nodes.Add(d.gwiTree);
+            return true;
+        }
+
         public void UpdateControl()
         {
             DockContent dc = (DockContent)GetActiveDockContent();
@@ -2974,15 +2984,7 @@ namespace mml2vgmIDE
                 TsmiUndo.Enabled = d.editor.azukiControl.CanUndo;
                 TsmiRedo.Enabled = d.editor.azukiControl.CanRedo;
 
-                if (frmFolderTree.tvFolderTree.Nodes.Count == 0 || frmFolderTree.tvFolderTree.Nodes[0] != d.gwiTree)
-                {
-                    string path1 = System.IO.Path.GetDirectoryName(d.gwiFullPath);
-                    path1 = string.IsNullOrEmpty(path1) ? d.gwiFullPath : path1;
-                    frmFolderTree.basePath = path1;
-                    frmFolderTree.tvFolderTree.Nodes.Clear();
-                    frmFolderTree.tvFolderTree.Nodes.Add(d.gwiTree);
-                    frmFolderTree.refresh();
-                }
+                if (SetFolderTreeRoot(d)) frmFolderTree.refresh();
 
                 this.Text = string.Format("{0} - {1}", appName, d.editor.Text);
             }
@@ -3040,6 +3042,7 @@ namespace mml2vgmIDE
             frmFolderTree.tvFolderTree.Nodes[0].Nodes.Clear();
             frmFolderTree.tvFolderTree.Nodes[0].Nodes.Add("!dmy");
             frmFolderTree.tvFolderTree.Nodes[0].Expand();
+            frmFolderTree.refresh(true);
             frmFolderTree.Focus();
         }
 
@@ -3488,6 +3491,7 @@ namespace mml2vgmIDE
                     , midikbd
                     );
                 frmPartCounter.Start(Audio.mmlParams);
+                frmPartCounter.refreshMuteSolo();
 
                 if (isTrace && ac != null)
                 {
@@ -3647,6 +3651,7 @@ namespace mml2vgmIDE
                 }
                 Audio.mmlParams.Init(isTrace, mff, midikbd);
                 frmPartCounter.Start(Audio.mmlParams);
+                frmPartCounter.refreshMuteSolo();
 
                 if (isTrace && ac != null)
                 {
@@ -4100,6 +4105,13 @@ namespace mml2vgmIDE
 
             // Everything follows the 16 ms UI timer (~60 fps).
             if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
+
+            // Only TracePlay marks the source. Normal Play must stay untraced.
+            if (!isTrace)
+            {
+                ClearSionTrace();
+                return;
+            }
 
             IDockContent dc = GetActiveDockContent();
             if (dc != null && (dc is FrmEditor))
@@ -4900,11 +4912,7 @@ namespace mml2vgmIDE
             dc.editor.main = this;
             dc.editor.document = dc;
 
-            frmFolderTree.tvFolderTree.Nodes.Clear();
-            frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-            string path1 = Path.GetDirectoryName(dc.gwiFullPath);
-            path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-            frmFolderTree.basePath = path1;
+            if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
             FormBox.Add(dc.editor);
             DocumentBox.Add(dc);
@@ -4946,11 +4954,7 @@ namespace mml2vgmIDE
                 dc.editor.main = this;
                 dc.editor.document = dc;
 
-                frmFolderTree.tvFolderTree.Nodes.Clear();
-                frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-                string path1 = Path.GetDirectoryName(dc.gwiFullPath);
-                path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-                frmFolderTree.basePath = path1;
+                if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
                 FormBox.Add(dc.editor);
                 DocumentBox.Add(dc);

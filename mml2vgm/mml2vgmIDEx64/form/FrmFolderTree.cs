@@ -17,6 +17,8 @@ namespace mml2vgmIDEx64
         public Action<string[]> parentDeleteFile = null;
         public string basePath = "";
         private bool useMouse;
+        private bool refreshPending = false;
+        private bool refreshPendingForce = false;
 
         public FrmFolderTree(Setting setting, DockPanel dockPanel)
         {
@@ -57,19 +59,20 @@ namespace mml2vgmIDEx64
                 string fullpath = Path.Combine(path1, Path.GetFullPath(node.FullPath));
                 node.Nodes.Clear();
 
-                DirectoryInfo dm = new DirectoryInfo(fullpath);
-
                 try
                 {
-                    foreach (DirectoryInfo ds in dm.GetDirectories())
+                    string[] dirs;
+                    string[] files;
+                    FolderTreeCache.GetEntries(fullpath, out dirs, out files);
+                    foreach (string ds in dirs)
                     {
-                        ts = new TreeNode(ds.Name, 1, 1);
+                        ts = new TreeNode(Path.GetFileName(ds), 1, 1);
                         ts.Nodes.Add("!dmy");
                         node.Nodes.Add(ts);
                     }
-                    foreach (FileInfo fi in dm.GetFiles())
+                    foreach (string fi in files)
                     {
-                        ts = new TreeNode(fi.Name, 0, 0);
+                        ts = new TreeNode(Path.GetFileName(fi), 0, 0);
                         node.Nodes.Add(ts);
                     }
                 }
@@ -181,7 +184,7 @@ namespace mml2vgmIDEx64
             DragDropEffects dde = tv.DoDragDrop(dataObj, DragDropEffects.All);
 
             if ((dde & DragDropEffects.Move) == DragDropEffects.Move)
-                refresh();
+                refresh(true);
         }
 
         private void TvFolderTree_DragOver(object sender, DragEventArgs e)
@@ -377,7 +380,7 @@ namespace mml2vgmIDEx64
                 }
             }
 
-            refresh();
+            refresh(true);
         }
 
         /// <summary>
@@ -432,9 +435,24 @@ namespace mml2vgmIDEx64
                 CopyDirectory(dir, destDirName + Path.GetFileName(dir));
         }
 
-        public void refresh()
+        public void refresh(bool force = false)
         {
             if (string.IsNullOrEmpty(basePath)) return;
+
+            // Do not touch the filesystem while the pane is hidden; the
+            // pending refresh runs from OnVisibleChanged.
+            if (!Visible || IsHidden)
+            {
+                refreshPending = true;
+                refreshPendingForce |= force;
+                return;
+            }
+
+            HashSet<string> expanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectExpandedNodes(tvFolderTree.Nodes, expanded);
+
+            if (force) FolderTreeCache.InvalidateAll();
+
             refreshRemoveCheck(tvFolderTree.Nodes);
             if (tvFolderTree.Nodes.Count > 0)
             {
@@ -442,7 +460,27 @@ namespace mml2vgmIDEx64
                 refreshFilter(tvFolderTree.Nodes[0].Nodes);
             }
             tvFolderTree.Sort();
-            tvFolderTree.ExpandAll();
+            RestoreExpandedNodes(tvFolderTree.Nodes, expanded);
+            if (tvFolderTree.Nodes.Count > 0) tvFolderTree.Nodes[0].Expand();
+        }
+
+        private void CollectExpandedNodes(TreeNodeCollection nodes, HashSet<string> paths)
+        {
+            foreach (TreeNode tn in nodes)
+            {
+                if (!tn.IsExpanded) continue;
+                paths.Add(Path.GetFullPath(tn.FullPath));
+                CollectExpandedNodes(tn.Nodes, paths);
+            }
+        }
+
+        private void RestoreExpandedNodes(TreeNodeCollection nodes, HashSet<string> paths)
+        {
+            foreach (TreeNode tn in nodes)
+            {
+                if (tn.ImageIndex != 1) continue;
+                if (paths.Contains(Path.GetFullPath(tn.FullPath))) tn.Expand();
+            }
         }
 
         private void refreshRemoveCheck(TreeNodeCollection nodes)
@@ -492,66 +530,43 @@ namespace mml2vgmIDEx64
             path1 = string.IsNullOrEmpty(path1) ? basePath : path1;
 
             string fullpath = Path.Combine(path1, Path.GetFullPath(tn.FullPath));
-            DirectoryInfo dm = new DirectoryInfo(fullpath);
             TreeNode ts;
 
             try
             {
-                foreach (DirectoryInfo ds in dm.GetDirectories())
+                if (tn.Nodes.Count == 1 && tn.Nodes[0].Text == "!dmy") tn.Nodes.Clear();
+
+                string[] dirs;
+                string[] files;
+                FolderTreeCache.GetEntries(fullpath, out dirs, out files);
+
+                HashSet<string> existingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> existingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (TreeNode ttn in tn.Nodes)
                 {
-                    int i = 0;
-                    bool flg = false;
-                    while (i < tn.Nodes.Count)
-                    {
-                        TreeNode ttn = tn.Nodes[i++];
-                        if (ttn.Nodes.Count > 0 && ttn.Nodes[0].Text != "!dmy")
-                        {
-                            refreshAddCheck(ttn);
-                        }
-                        else
-                        {
-                            if (ttn.ImageIndex == 1 && ttn.Nodes.Count == 0)
-                                refreshAddCheck(ttn);
+                    string fpath = Path.GetFullPath(Path.Combine(path1, Path.GetFullPath(ttn.FullPath)));
+                    if (ttn.ImageIndex == 1) existingDirs.Add(fpath);
+                    else existingFiles.Add(fpath);
 
-                        }
-
-                        string fpath = Path.Combine(path1, Path.GetFullPath(ttn.FullPath));
-                        if (ds.FullName == fpath)
-                        {
-                            flg = true;
-                        }
-                    }
-                    if (!flg)
-                    {
-                        ts = new TreeNode(ds.Name, 1, 1);
-                        ts.Nodes.Add("!dmy");
-                        tn.Nodes.Add(ts);
-                    }
+                    if (ttn.Nodes.Count > 0 && ttn.Nodes[0].Text != "!dmy")
+                        refreshAddCheck(ttn);
+                    else if (ttn.ImageIndex == 1 && ttn.Nodes.Count == 0)
+                        refreshAddCheck(ttn);
                 }
-                foreach (FileInfo fi in dm.GetFiles())
+
+                foreach (string ds in dirs)
                 {
-                    int i = 0;
-                    bool flg = false;
-                    while (i < tn.Nodes.Count)
-                    {
-                        TreeNode ttn = tn.Nodes[i++];
-                        string fpath = Path.Combine(path1, Path.GetFullPath(ttn.FullPath));
-                        if (fi.FullName.ToUpper() == fpath.ToUpper())
-                        {
-                            flg = true;
-                            if (fi.FullName != fpath)
-                            {
-                                tn.Nodes.Remove(ttn);
-                                flg = false;
-                            }
-                            break;
-                        }
-                    }
-                    if (!flg)
-                    {
-                        ts = new TreeNode(fi.Name, 0, 0);
-                        tn.Nodes.Add(ts);
-                    }
+                    if (existingDirs.Contains(Path.GetFullPath(ds))) continue;
+                    ts = new TreeNode(Path.GetFileName(ds), 1, 1);
+                    ts.Nodes.Add("!dmy");
+                    tn.Nodes.Add(ts);
+                }
+                foreach (string fi in files)
+                {
+                    if (existingFiles.Contains(Path.GetFullPath(fi))) continue;
+                    ts = new TreeNode(Path.GetFileName(fi), 0, 0);
+                    tn.Nodes.Add(ts);
                 }
             }
             catch (UnauthorizedAccessException)
@@ -650,6 +665,17 @@ namespace mml2vgmIDEx64
             {
                 cmsMenu.Items.Add(value.DropDownItems[0]);
             }
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (!Visible || IsHidden || !refreshPending) return;
+
+            refreshPending = false;
+            bool force = refreshPendingForce;
+            refreshPendingForce = false;
+            refresh(force);
         }
 
         protected override string GetPersistString()
@@ -807,7 +833,7 @@ namespace mml2vgmIDEx64
 
         private void TsbReload_Click(object sender, EventArgs e)
         {
-            refresh();
+            refresh(true);
         }
 
         private const string FILTER_ALL = "*.* (All)";
