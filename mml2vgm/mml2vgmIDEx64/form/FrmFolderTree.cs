@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using WeifenLuo.WinFormsUI.Docking;
 using System.ComponentModel;
@@ -19,6 +20,8 @@ namespace mml2vgmIDEx64
         private bool useMouse;
         private bool refreshPending = false;
         private bool refreshPendingForce = false;
+        private int refreshGeneration = 0;
+        private readonly HashSet<TreeNode> expandingNodes = new HashSet<TreeNode>();
 
         public FrmFolderTree(Setting setting, DockPanel dockPanel)
         {
@@ -46,41 +49,39 @@ namespace mml2vgmIDEx64
             parentUpdate?.Invoke();
         }
 
-        private void TvFolderTree_BeforeExpand(object sender, TreeViewCancelEventArgs e)
+        private async void TvFolderTree_BeforeExpand(object sender, TreeViewCancelEventArgs e)
         {
-            if (e.Node.ImageIndex == 1 && e.Node.Nodes.Count == 1 && e.Node.Nodes[0].Text == "!dmy")
+            TreeNode node = e.Node;
+            if (node.ImageIndex != 1 || node.Nodes.Count != 1 || node.Nodes[0].Text != "!dmy") return;
+            if (!expandingNodes.Add(node)) return;
+
+            try
             {
-                TreeNode node = e.Node;
-                TreeNode ts;
+                string fullpath = GetFullPath(node);
+                string[] dirs = null;
+                string[] files = null;
+                bool ok = true;
 
-                // 展開するノードのフルパスを取得
-                string path1 = Path.GetDirectoryName(basePath);
-                path1 = string.IsNullOrEmpty(path1) ? basePath : path1;
-                string fullpath = Path.Combine(path1, Path.GetFullPath(node.FullPath));
+                await Task.Run(() =>
+                {
+                    try { FolderTreeCache.GetEntries(fullpath, out dirs, out files); }
+                    catch { ok = false; }
+                });
+
+                if (!ok || node.TreeView != tvFolderTree) return;
+                if (node.Nodes.Count != 1 || node.Nodes[0].Text != "!dmy") return;
+
                 node.Nodes.Clear();
-
-                try
-                {
-                    string[] dirs;
-                    string[] files;
-                    FolderTreeCache.GetEntries(fullpath, out dirs, out files);
-                    foreach (string ds in dirs)
-                    {
-                        ts = new TreeNode(Path.GetFileName(ds), 1, 1);
-                        ts.Nodes.Add("!dmy");
-                        node.Nodes.Add(ts);
-                    }
-                    foreach (string fi in files)
-                    {
-                        ts = new TreeNode(Path.GetFileName(fi), 0, 0);
-                        node.Nodes.Add(ts);
-                    }
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    MessageBox.Show("アクセスが拒否されました。", "権限不足", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-                catch { }
+                AddDirectoryNodes(node, dirs, files, null, null);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                MessageBox.Show("アクセスが拒否されました。", "権限不足", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch { }
+            finally
+            {
+                expandingNodes.Remove(node);
             }
         }
 
@@ -437,6 +438,12 @@ namespace mml2vgmIDEx64
 
         public void refresh(bool force = false)
         {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(() => refresh(force)));
+                return;
+            }
             if (string.IsNullOrEmpty(basePath)) return;
 
             // Do not touch the filesystem while the pane is hidden; the
@@ -448,134 +455,219 @@ namespace mml2vgmIDEx64
                 return;
             }
 
-            HashSet<string> expanded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            CollectExpandedNodes(tvFolderTree.Nodes, expanded);
-
+            refreshPending = false;
+            refreshPendingForce = false;
             if (force) FolderTreeCache.InvalidateAll();
 
-            refreshRemoveCheck(tvFolderTree.Nodes);
-            if (tvFolderTree.Nodes.Count > 0)
-            {
-                refreshAddCheck(tvFolderTree.Nodes[0]);
-                refreshFilter(tvFolderTree.Nodes[0].Nodes);
-            }
-            tvFolderTree.Sort();
-            RestoreExpandedNodes(tvFolderTree.Nodes, expanded);
-            if (tvFolderTree.Nodes.Count > 0) tvFolderTree.Nodes[0].Expand();
+            int generation = ++refreshGeneration;
+            _ = RefreshAsync(generation);
         }
 
-        private void CollectExpandedNodes(TreeNodeCollection nodes, HashSet<string> paths)
+        private sealed class ScanTarget
         {
-            foreach (TreeNode tn in nodes)
-            {
-                if (!tn.IsExpanded) continue;
-                paths.Add(Path.GetFullPath(tn.FullPath));
-                CollectExpandedNodes(tn.Nodes, paths);
-            }
+            public TreeNode Node;
+            public string Path;
         }
 
-        private void RestoreExpandedNodes(TreeNodeCollection nodes, HashSet<string> paths)
+        private sealed class ScanResult
         {
-            foreach (TreeNode tn in nodes)
-            {
-                if (tn.ImageIndex != 1) continue;
-                if (paths.Contains(Path.GetFullPath(tn.FullPath))) tn.Expand();
-            }
+            public TreeNode Node;
+            public string[] Directories;
+            public string[] Files;
+            public bool Ok;
         }
 
-        private void refreshRemoveCheck(TreeNodeCollection nodes)
+        private sealed class NodeCheck
         {
-            int i = 0;
-            while (i < nodes.Count)
-            {
-                try
-                {
-                    TreeNode tn = nodes[i++];
-                    if (tn.Nodes.Count > 0 && tn.Nodes[0].Text != "!dmy")
-                    {
-                        refreshRemoveCheck(tn.Nodes);
-                    }
-                    string path1 = Path.GetDirectoryName(basePath);
-                    path1 = string.IsNullOrEmpty(path1) ? basePath : path1;
-                    string fullpath = Path.Combine(path1, Path.GetFullPath(tn.FullPath));
-                    if (tn.ImageIndex == 1)
-                    {
-                        //folder
-                        if (!Directory.Exists(fullpath))
-                        {
-                            nodes.Remove(tn);
-                            i--;
-                        }
-                    }
-                    else
-                    {
-                        //file
-                        if (!File.Exists(fullpath))
-                        {
-                            nodes.Remove(tn);
-                            i--;
-                        }
-                    }
-                }
-                catch
-                {
-                    ;
-                }
-            }
+            public TreeNode Node;
+            public string Path;
+            public bool IsDirectory;
+            public bool Exists;
         }
 
-        private void refreshAddCheck(TreeNode tn)
+        private async Task RefreshAsync(int generation)
         {
-            string path1 = Path.GetDirectoryName(basePath);
-            path1 = string.IsNullOrEmpty(path1) ? basePath : path1;
-
-            string fullpath = Path.Combine(path1, Path.GetFullPath(tn.FullPath));
-            TreeNode ts;
-
             try
             {
-                if (tn.Nodes.Count == 1 && tn.Nodes[0].Text == "!dmy") tn.Nodes.Clear();
-
-                string[] dirs;
-                string[] files;
-                FolderTreeCache.GetEntries(fullpath, out dirs, out files);
-
-                HashSet<string> existingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                HashSet<string> existingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (TreeNode ttn in tn.Nodes)
+                // Let the caller finish its UI work before any scanning starts.
+                await Task.Yield();
+                if (generation != refreshGeneration) return;
+                if (!Visible || IsHidden)
                 {
-                    string fpath = Path.GetFullPath(Path.Combine(path1, Path.GetFullPath(ttn.FullPath)));
-                    if (ttn.ImageIndex == 1) existingDirs.Add(fpath);
-                    else existingFiles.Add(fpath);
+                    refreshPending = true;
+                    return;
+                }
+                if (tvFolderTree.Nodes.Count == 0) return;
 
-                    if (ttn.Nodes.Count > 0 && ttn.Nodes[0].Text != "!dmy")
-                        refreshAddCheck(ttn);
-                    else if (ttn.ImageIndex == 1 && ttn.Nodes.Count == 0)
-                        refreshAddCheck(ttn);
+                List<NodeCheck> checks = new List<NodeCheck>();
+                CollectNodeChecks(tvFolderTree.Nodes, checks);
+
+                List<ScanTarget> targets = new List<ScanTarget>();
+                CollectScanTargets(tvFolderTree.Nodes[0], targets);
+
+                // Existence checks and directory listings (the parts that can
+                // stall on slow or network paths) run off the UI thread.
+                List<ScanResult> results = await Task.Run(() =>
+                {
+                    CheckNodes(checks);
+                    return ScanTargets(targets);
+                });
+                if (generation != refreshGeneration) return;
+                if (!Visible || IsHidden)
+                {
+                    refreshPending = true;
+                    return;
                 }
 
-                foreach (string ds in dirs)
+                ApplyRemovals(checks);
+                if (generation != refreshGeneration || tvFolderTree.Nodes.Count == 0) return;
+
+                foreach (ScanResult result in results)
                 {
-                    if (existingDirs.Contains(Path.GetFullPath(ds))) continue;
-                    ts = new TreeNode(Path.GetFileName(ds), 1, 1);
-                    ts.Nodes.Add("!dmy");
-                    tn.Nodes.Add(ts);
+                    if (result.Node.TreeView != tvFolderTree) continue;
+                    ApplyScanResult(result);
                 }
-                foreach (string fi in files)
-                {
-                    if (existingFiles.Contains(Path.GetFullPath(fi))) continue;
-                    ts = new TreeNode(Path.GetFileName(fi), 0, 0);
-                    tn.Nodes.Add(ts);
-                }
+
+                refreshFilter(tvFolderTree.Nodes[0].Nodes);
+                tvFolderTree.Sort();
+                tvFolderTree.Nodes[0].Expand();
             }
             catch (UnauthorizedAccessException)
             {
                 MessageBox.Show("アクセスが拒否されました。", "権限不足", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch { }
-
         }
+
+        private void CollectNodeChecks(TreeNodeCollection nodes, List<NodeCheck> checks)
+        {
+            foreach (TreeNode tn in nodes)
+            {
+                if (tn.Nodes.Count > 0 && tn.Nodes[0].Text != "!dmy")
+                    CollectNodeChecks(tn.Nodes, checks);
+                checks.Add(new NodeCheck
+                {
+                    Node = tn,
+                    Path = GetFullPath(tn),
+                    IsDirectory = tn.ImageIndex == 1
+                });
+            }
+        }
+
+        private static void CheckNodes(List<NodeCheck> checks)
+        {
+            foreach (NodeCheck check in checks)
+            {
+                try
+                {
+                    check.Exists = check.IsDirectory
+                        ? Directory.Exists(check.Path)
+                        : File.Exists(check.Path);
+                }
+                catch
+                {
+                    check.Exists = false;
+                }
+            }
+        }
+
+        private void ApplyRemovals(List<NodeCheck> checks)
+        {
+            foreach (NodeCheck check in checks)
+            {
+                if (check.Exists) continue;
+                if (check.Node.TreeView != tvFolderTree) continue;
+
+                if (check.Node.Parent == null) tvFolderTree.Nodes.Remove(check.Node);
+                else check.Node.Remove();
+            }
+        }
+
+        private void CollectScanTargets(TreeNode tn, List<ScanTarget> targets)
+        {
+            if (tn == null || tn.ImageIndex != 1) return;
+            if (tn.Nodes.Count == 1 && tn.Nodes[0].Text == "!dmy")
+            {
+                targets.Add(new ScanTarget { Node = tn, Path = GetFullPath(tn) });
+                return;
+            }
+
+            targets.Add(new ScanTarget { Node = tn, Path = GetFullPath(tn) });
+            foreach (TreeNode child in tn.Nodes)
+            {
+                if (child.ImageIndex != 1) continue;
+                if (child.Nodes.Count > 0 && child.Nodes[0].Text != "!dmy")
+                    CollectScanTargets(child, targets);
+                else if (child.Nodes.Count == 0)
+                    CollectScanTargets(child, targets);
+            }
+        }
+
+        private static List<ScanResult> ScanTargets(List<ScanTarget> targets)
+        {
+            List<ScanResult> results = new List<ScanResult>(targets.Count);
+            foreach (ScanTarget target in targets)
+            {
+                ScanResult result = new ScanResult { Node = target.Node };
+                try
+                {
+                    FolderTreeCache.GetEntries(target.Path, out result.Directories, out result.Files);
+                    result.Ok = true;
+                }
+                catch
+                {
+                    result.Ok = false;
+                }
+                results.Add(result);
+            }
+            return results;
+        }
+
+        private void ApplyScanResult(ScanResult result)
+        {
+            if (!result.Ok) return;
+
+            TreeNode tn = result.Node;
+            if (tn.Nodes.Count == 1 && tn.Nodes[0].Text == "!dmy") tn.Nodes.Clear();
+
+            HashSet<string> existingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> existingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (TreeNode child in tn.Nodes)
+            {
+                string fpath = GetFullPath(child);
+                if (child.ImageIndex == 1) existingDirs.Add(fpath);
+                else existingFiles.Add(fpath);
+            }
+
+            AddDirectoryNodes(tn, result.Directories, result.Files, existingDirs, existingFiles);
+        }
+
+        private void AddDirectoryNodes(TreeNode tn, string[] dirs, string[] files, HashSet<string> existingDirs, HashSet<string> existingFiles)
+        {
+            TreeNode ts;
+            foreach (string ds in dirs)
+            {
+                if (existingDirs != null && existingDirs.Contains(Path.GetFullPath(ds))) continue;
+                ts = new TreeNode(Path.GetFileName(ds), 1, 1);
+                ts.Nodes.Add("!dmy");
+                tn.Nodes.Add(ts);
+            }
+            foreach (string fi in files)
+            {
+                if (existingFiles != null && existingFiles.Contains(Path.GetFullPath(fi))) continue;
+                ts = new TreeNode(Path.GetFileName(fi), 0, 0);
+                tn.Nodes.Add(ts);
+            }
+        }
+
+        private string GetFullPath(TreeNode tn)
+        {
+            string path1 = Path.GetDirectoryName(basePath);
+            path1 = string.IsNullOrEmpty(path1) ? basePath : path1;
+            return Path.GetFullPath(Path.Combine(path1, Path.GetFullPath(tn.FullPath)));
+        }
+
 
         private void refreshFilter(TreeNodeCollection nodes)
         {

@@ -38,6 +38,7 @@ namespace mml2vgmIDE
         private string sionTraceKey = "";
         private int sionTraceTick = 0;
         private FrmEditor sionTraceEditor = null;
+        private FrmEditor sionTraceTarget = null;
         private string title = "";
         public FrmLog frmLog = null;
         private FrmPartCounter frmPartCounter = null;
@@ -2928,6 +2929,8 @@ namespace mml2vgmIDE
 
         private void DpMain_ActiveDocumentChanged(object sender, EventArgs e)
         {
+            FrmEditor active = GetActiveDockContent() as FrmEditor;
+            if (sionTraceTarget != null && active != sionTraceTarget) ClearSionTrace();
             UpdateControl();
         }
 
@@ -3727,6 +3730,9 @@ namespace mml2vgmIDE
                 frmPartCounter.StartSion();
                 frmPartCounter.UpdateSion(sionTracks);
 
+                ClearSionTrace();
+                sionTraceTarget = (isTrace && ac != null && dc is FrmEditor) ? (FrmEditor)dc : null;
+
                 if (isTrace && ac != null)
                 {
                     ac.ColorScheme.LineNumberBack = Color.FromArgb(setting.ColorScheme.Azuki_LineNumberBack_Trace);
@@ -4095,6 +4101,7 @@ namespace mml2vgmIDE
         {
             if (!Audio.isSionMode)
             {
+                sionTraceTarget = null;
                 ClearSionTrace();
                 return;
             }
@@ -4109,19 +4116,20 @@ namespace mml2vgmIDE
             // Only TracePlay marks the source. Normal Play must stay untraced.
             if (!isTrace)
             {
+                sionTraceTarget = null;
                 ClearSionTrace();
                 return;
             }
 
-            IDockContent dc = GetActiveDockContent();
-            if (dc != null && (dc is FrmEditor))
+            FrmEditor fe = GetActiveDockContent() as FrmEditor;
+            if (fe == null || fe != sionTraceTarget
+                || fe.document == null || fe.document.srcFileFormat != EnmMmlFileFormat.SION)
             {
-                FrmEditor fe = (FrmEditor)dc;
-                if (fe.document != null && fe.document.srcFileFormat == EnmMmlFileFormat.SION)
-                {
-                    UpdateSionTrace(fe, tracks);
-                }
+                ClearSionTrace();
+                return;
             }
+
+            UpdateSionTrace(fe, tracks);
         }
 
         private void ClearSionTrace()
@@ -4208,6 +4216,9 @@ namespace mml2vgmIDE
 
         private void ResumeNormalModeDisp()
         {
+            sionTraceTarget = null;
+            ClearSionTrace();
+
             foreach (object o in FormBox)
             {
                 if (o == null) continue;
