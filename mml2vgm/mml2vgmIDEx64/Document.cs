@@ -37,7 +37,7 @@ namespace mml2vgmIDEx64
         public EnmFileFormat dstFileFormat = EnmFileFormat.unknown;
         public object compiledData = null;
 
-        public Document(Setting setting, EnmMmlFileFormat fmt)//,FrmSien sien)
+        public Document(Setting setting, EnmMmlFileFormat fmt, bool loadTemplate = true)//,FrmSien sien)
         {
             gwiFullPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "(新規mmlファイル).gwi");
             errBox = null;
@@ -45,10 +45,11 @@ namespace mml2vgmIDEx64
             InitFolderTree();
             editor = new FrmEditor(setting, fmt);//, sien);
             editor.Text = Path.GetFileName(gwiFullPath + "*");
-            string filename = Path.Combine(System.Windows.Forms.Application.StartupPath, "Template.gwi");
-            editor.azukiControl.Text = "";
-            try { editor.azukiControl.Text = File.ReadAllText(filename); } catch {; }
-            editor.azukiControl.ClearHistory();
+            if (loadTemplate)
+            {
+                string filename = Path.Combine(System.Windows.Forms.Application.StartupPath, "Template.gwi");
+                try { SetEditorText(File.ReadAllText(filename)); } catch {; }
+            }
             editor.Tag = this;
             editor.azukiControl.Tag = this;
             isNew = true;
@@ -68,56 +69,44 @@ namespace mml2vgmIDEx64
                 return false;
             }
 
+            EnmMmlFileFormat fmt = Common.GetEnmMmlFileFormat(Path.GetExtension(fullPath));
+            string txt = ReadTextFile(fullPath, fmt);
+            bool enterCodeChanged = false;
+            if (editor.setting != null && editor.setting.other.ChangeEnterCode)
+            {
+                int len = txt.Length;
+                txt = ChangeEnterCode(txt);
+                enterCodeChanged = len != txt.Length;
+            }
+
+            return InitOpenText(fullPath, txt, fmt, enterCodeChanged);
+        }
+
+        /// <summary>
+        /// Applies already-read text to a newly created document. The caller
+        /// can perform file I/O and newline normalization off the UI thread.
+        /// </summary>
+        public bool InitOpenText(string fullPath, string txt, EnmMmlFileFormat fmt, bool enterCodeChanged)
+        {
+            fullPath = fullPath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            if (txt == null) txt = "";
+
             gwiFullPath = fullPath;
             errBox = null;
             wrnBox = null;
             InitFolderTree();
             editor.Text = Path.GetFileName(fullPath);
-            string txt="";
-            switch (Path.GetExtension(fullPath).ToLower())
-            {
-                case ".muc":
-                    srcFileFormat = EnmMmlFileFormat.MUC;
-                    txt = File.ReadAllText(fullPath, Encoding.GetEncoding(932));
-                    break;
-                case ".mml":
-                    srcFileFormat = EnmMmlFileFormat.MML;
-                    txt = File.ReadAllText(fullPath, Encoding.GetEncoding(932));
-                    break;
-                case ".mdl":
-                    srcFileFormat = EnmMmlFileFormat.MDL;
-                    txt = File.ReadAllText(fullPath, Encoding.GetEncoding(932));
-                    break;
-                case ".mus":
-                    srcFileFormat = EnmMmlFileFormat.MUS;
-                    txt = File.ReadAllText(fullPath, Encoding.GetEncoding(932));
-                    break;
-                case ".sionmml":
-                case ".sion":
-                    srcFileFormat = EnmMmlFileFormat.SION;
-                    txt = SionMml.ReadText(fullPath);
-                    break;
-                case ".gwi":
-                default:
-                    srcFileFormat = EnmMmlFileFormat.GWI;
-                    txt = File.ReadAllText(fullPath);
-                    break;
-            }
+            srcFileFormat = fmt;
 
             edit = false;
-            if (editor.setting != null && editor.setting.other.ChangeEnterCode)
+            if (enterCodeChanged)
             {
-                int len = txt.Length;
-                txt = ChangeEnterCode(txt);
-                if (len != txt.Length)
-                {
-                    edit = true;
-                    editor.Text = Path.GetFileName(gwiFullPath + "*");
-                }
+                edit = true;
+                editor.Text = Path.GetFileName(gwiFullPath + "*");
             }
 
-            editor.azukiControl.Text = txt;
-            editor.azukiControl.ClearHistory();
+            SetEditorText(txt);
+            editor.RequestViewportHighlight();
             editor.Tag = this;
             editor.azukiControl.Tag = this;
             isNew = false;
@@ -125,38 +114,93 @@ namespace mml2vgmIDEx64
             compileStatus = EnmCompileStatus.NeedCompile;
             dstFileFormat = EnmFileFormat.unknown;
             compiledData = null;
-            
+
             return true;
         }
 
-        private string ChangeEnterCode(string txt)
+        private static void SetEditorText(FrmEditor editor, string txt)
         {
-            string buf = "";
+            editor.azukiControl.IsRecordingHistory = false;
+            try
+            {
+                editor.azukiControl.Text = txt ?? "";
+            }
+            finally
+            {
+                editor.azukiControl.IsRecordingHistory = true;
+            }
+            editor.azukiControl.ClearHistory();
+        }
+
+        private void SetEditorText(string txt)
+        {
+            SetEditorText(editor, txt);
+        }
+
+        /// <summary>
+        /// Reads a source file using the encoding the editor expects. Safe to
+        /// call from a background thread.
+        /// </summary>
+        public static string ReadTextFile(string fullPath, EnmMmlFileFormat fmt)
+        {
+            switch (fmt)
+            {
+                case EnmMmlFileFormat.MUC:
+                case EnmMmlFileFormat.MML:
+                case EnmMmlFileFormat.MDL:
+                case EnmMmlFileFormat.MUS:
+                    return File.ReadAllText(fullPath, Encoding.GetEncoding(932));
+                case EnmMmlFileFormat.SION:
+                    return SionMml.ReadText(fullPath);
+                default:
+                    return File.ReadAllText(fullPath);
+            }
+        }
+
+        /// <summary>
+        /// Normalizes line endings to CRLF. Returns the original string when
+        /// no change is needed, avoiding a full duplicate for normal files.
+        /// </summary>
+        public static string ChangeEnterCode(string txt)
+        {
+            if (string.IsNullOrEmpty(txt)) return txt;
+
+            bool needsChange = false;
             for (int i = 0; i < txt.Length; i++)
             {
-                if (txt[i] != '\r' && txt[i] != '\n')
+                char c = txt[i];
+                if (c == '\n' && (i == 0 || txt[i - 1] != '\r'))
                 {
-                    buf += txt[i];
-                    continue;
+                    needsChange = true;
+                    break;
                 }
-
-                if (txt[i] == '\r' && i + 1 < txt.Length && txt[i + 1] == '\n')
+                if (c == '\r' && (i + 1 >= txt.Length || txt[i + 1] != '\n'))
                 {
-                    if (i + 1 < txt.Length && txt[i + 1] == '\n')
-                    {
-                        buf += txt[i];
-                        buf += txt[i + 1];
-                        i++;
-                        continue;
-                    }
-
+                    needsChange = true;
+                    break;
                 }
-
-                buf += "\r\n";
-                continue;
             }
+            if (!needsChange) return txt;
 
-            return buf;
+            StringBuilder buf = new StringBuilder(txt.Length + 16);
+            for (int i = 0; i < txt.Length; i++)
+            {
+                char c = txt[i];
+                if (c == '\r')
+                {
+                    buf.Append("\r\n");
+                    if (i + 1 < txt.Length && txt[i + 1] == '\n') i++;
+                }
+                else if (c == '\n')
+                {
+                    buf.Append("\r\n");
+                }
+                else
+                {
+                    buf.Append(c);
+                }
+            }
+            return buf.ToString();
         }
 
         public bool InitOpen(string fullPath,string[] buf,EnmMmlFileFormat srcFileFormat)
@@ -174,8 +218,7 @@ namespace mml2vgmIDEx64
             InitFolderTree();
             editor.Text = Path.GetFileName(fullPath);
             this.srcFileFormat = srcFileFormat;
-            editor.azukiControl.Text = string.Join("\r\n", buf);
-            editor.azukiControl.ClearHistory();
+            SetEditorText(string.Join("\r\n", buf));
             editor.Tag = this;
             editor.azukiControl.Tag = this;
             isNew = false;
@@ -196,8 +239,7 @@ namespace mml2vgmIDEx64
             wrnBox = null;
             InitFolderTree();
             editor.Text = Path.GetFileName(fullPath);
-            editor.azukiControl.Text = context;
-            editor.azukiControl.ClearHistory();
+            SetEditorText(context);
             editor.Tag = this;
             editor.azukiControl.Tag = this;
             isNew = true;

@@ -15,6 +15,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using WeifenLuo.WinFormsUI.Docking;
 
@@ -1422,7 +1423,7 @@ namespace mml2vgmIDE
         }
 
 
-        private void OpenFile(string fileName)
+        private async void OpenFile(string fileName)
         {
             if (ExistOpenedFile(fileName))
             {
@@ -1441,8 +1442,44 @@ namespace mml2vgmIDE
                 }
             }
 
-            Document dc = new Document(setting, Common.GetEnmMmlFileFormat(Path.GetExtension(fileName)));//,frmSien);
-            if (fileName != "") dc.InitOpen(fileName);
+            EnmMmlFileFormat fmt = Common.GetEnmMmlFileFormat(Path.GetExtension(fileName));
+            string txt = null;
+            bool enterCodeChanged = false;
+
+            if (fileName != "")
+            {
+                string fullPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+                bool changeEnterCode = setting.other.ChangeEnterCode;
+                try
+                {
+                    await Task.Run(() =>
+                    {
+                        txt = Document.ReadTextFile(fullPath, fmt);
+                        if (changeEnterCode)
+                        {
+                            int len = txt.Length;
+                            txt = Document.ChangeEnterCode(txt);
+                            enterCodeChanged = len != txt.Length;
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    log.ForcedWrite(ex);
+                    MessageBox.Show(
+                        string.Format("ファイルの読み込みに失敗しました。\r\nメッセージ={0}", ex.Message),
+                        "mml2vgmIDE",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    return;
+                }
+                if (IsDisposed) return;
+            }
+
+            Document dc = new Document(setting, fmt, fileName == "");
+            if (fileName != "") dc.InitOpenText(fileName, txt, fmt, enterCodeChanged);
+            txt = null;
+
             dc.editor.Show(dpMain, DockState.Document);
             dc.editor.main = this;
             dc.editor.document = dc;
@@ -1471,7 +1508,7 @@ namespace mml2vgmIDE
 
         private void ImportFile(string fileName)
         {
-            Document dc = new Document(setting, EnmMmlFileFormat.GWI);//, frmSien);
+            Document dc = new Document(setting, EnmMmlFileFormat.GWI, false);//, frmSien);
             if (fileName != "") dc.InitOpen(fileName);
 
             dc.editor.Show(dpMain, DockState.Document);
@@ -1872,7 +1909,7 @@ namespace mml2vgmIDE
                     + string.Format("_{0}", m98Count++) + ".muc"
                     );
                 title = Path.GetFileName(Path.GetFileName(fileName));
-                Document dc = new Document(setting, EnmMmlFileFormat.MUC);//, frmSien);
+                Document dc = new Document(setting, EnmMmlFileFormat.MUC, false);//, frmSien);
                 dc.InitOpen(fileName, m98ResultMucString);
                 dc.editor.Show(dpMain, DockState.Document);
                 dc.editor.main = this;
@@ -4914,7 +4951,7 @@ namespace mml2vgmIDE
                 return;
             }
 
-            Document dc = new Document(setting, EnmMmlFileFormat.MUC);//, frmSien);
+            Document dc = new Document(setting, EnmMmlFileFormat.MUC, false);//, frmSien);
             fileName = fileName.Trim();
             if (fileName.Length > 1 && fileName[fileName.Length - 1] == '.') fileName = fileName.Substring(0, fileName.Length - 1);
             fileName += ".muc";
@@ -4952,7 +4989,7 @@ namespace mml2vgmIDE
                 string[] mml = mi.Import(mid);
                 string fileName = ofd.FileName;
 
-                Document dc = new Document(setting, EnmMmlFileFormat.GWI);//, frmSien);
+                Document dc = new Document(setting, EnmMmlFileFormat.GWI, false);//, frmSien);
                 fileName = fileName.Trim();
                 if (fileName.Length > 1 && fileName[fileName.Length - 1] == '.') fileName = fileName.Substring(0, fileName.Length - 1);
                 if (fileName.IndexOf(".") >= 0)

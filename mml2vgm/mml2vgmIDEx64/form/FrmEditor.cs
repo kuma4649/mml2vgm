@@ -28,6 +28,11 @@ namespace mml2vgmIDEx64
 
         public AzukiControl azukiControl;
         public bool forceClose = false;
+        private const int LargeDocumentThreshold = 200000;
+        private IHighlighter baseHighlighter = null;
+        private int viewportHighlightStart = -1;
+        private int viewportHighlightEnd = -1;
+        private bool viewportHighlightPending = false;
 
         private FrmMain _main;
         public Setting setting;
@@ -86,7 +91,9 @@ namespace mml2vgmIDEx64
             azukiControl.Font = new Font(setting.other.TextFontName, setting.other.TextFontSize, setting.other.TextFontStyle);
             azukiControl.Dock = DockStyle.Fill;
             azukiControl.ShowsIconBar = true;
-            azukiControl.Highlighter = highlighter;
+            baseHighlighter = highlighter;
+            azukiControl.Highlighter = highlighter == null ? null : new ViewportHighlighter(this, highlighter);
+            azukiControl.VScroll += delegate { RequestViewportHighlight(); };
             azukiControl.IconBarImageList = imglstIconBar;
             azukiControl.IconBarClicked += AzukiControl_IconBarClicked;
             azukiControl.TextChanged += AzukiControl_TextChanged;
@@ -364,6 +371,103 @@ namespace mml2vgmIDEx64
             }
 
             return false;
+        }
+
+        private bool IsLargeDocument
+        {
+            get
+            {
+                return azukiControl != null
+                    && azukiControl.Document != null
+                    && azukiControl.Document.Length > LargeDocumentThreshold;
+            }
+        }
+
+        /// <summary>
+        /// Highlights only the visible section of very large documents. This
+        /// keeps Azuki's RLE character-class structure small instead of doing
+        /// a full-document pass on load.
+        /// </summary>
+        public void RequestViewportHighlight()
+        {
+            if (baseHighlighter == null || azukiControl == null || IsDisposed || !IsHandleCreated) return;
+            if (!IsLargeDocument) return;
+            if (viewportHighlightPending) return;
+
+            viewportHighlightPending = true;
+            try { azukiControl.BeginInvoke(new Action(HighlightVisibleRange)); }
+            catch { viewportHighlightPending = false; }
+        }
+
+        private void HighlightVisibleRange()
+        {
+            viewportHighlightPending = false;
+            try
+            {
+                if (baseHighlighter == null || azukiControl == null || IsDisposed || !IsHandleCreated) return;
+                Sgry.Azuki.Document doc = azukiControl.Document;
+                if (doc == null || doc.Length <= LargeDocumentThreshold) return;
+
+                int lineHeight = Math.Max(1, azukiControl.LineHeight);
+                int firstLine = Math.Max(0, azukiControl.FirstVisibleLine - 20);
+                int lineCount = Math.Max(1, azukiControl.ClientSize.Height / lineHeight) + 40;
+                int lastLine = Math.Min(doc.LineCount - 1, firstLine + lineCount);
+                if (lastLine < firstLine) return;
+
+                int begin = doc.GetLineHeadIndex(firstLine);
+                int end = lastLine + 1 < doc.LineCount
+                    ? doc.GetLineHeadIndex(lastLine + 1)
+                    : doc.Length;
+                if (begin == viewportHighlightStart && end == viewportHighlightEnd) return;
+
+                if (viewportHighlightStart >= 0 && viewportHighlightEnd > viewportHighlightStart)
+                {
+                    int oldEnd = Math.Min(viewportHighlightEnd, doc.Length);
+                    for (int i = viewportHighlightStart; i < oldEnd; i++)
+                        doc.SetCharClass(i, CharClass.Normal);
+                }
+
+                baseHighlighter.Highlight(doc, ref begin, ref end);
+                viewportHighlightStart = begin;
+                viewportHighlightEnd = end;
+                azukiControl.Invalidate();
+            }
+            catch (Exception) { }
+        }
+
+        private sealed class ViewportHighlighter : IHighlighter
+        {
+            private readonly FrmEditor owner;
+            private readonly IHighlighter inner;
+
+            public ViewportHighlighter(FrmEditor owner, IHighlighter inner)
+            {
+                this.owner = owner;
+                this.inner = inner;
+            }
+
+            bool IHighlighter.CanUseHook
+            {
+                get { return inner.CanUseHook; }
+            }
+
+            HighlightHook IHighlighter.HookProc
+            {
+                get { return inner.CanUseHook ? inner.HookProc : null; }
+                set { if (inner.CanUseHook) inner.HookProc = value; }
+            }
+
+            void IHighlighter.Highlight(Sgry.Azuki.Document doc, ref int dirtyBegin, ref int dirtyEnd)
+            {
+                if (owner.IsLargeDocument && dirtyEnd - dirtyBegin > LargeDocumentThreshold)
+                {
+                    dirtyBegin = 0;
+                    dirtyEnd = 0;
+                    owner.RequestViewportHighlight();
+                    return;
+                }
+                inner.Highlight(doc, ref dirtyBegin, ref dirtyEnd);
+            }
         }
 
         private void AzukiControl_CaretMoved(object sender, EventArgs e)
@@ -1144,6 +1248,7 @@ namespace mml2vgmIDEx64
         private void FrmEditor_Shown(object sender, EventArgs e)
         {
             AzukiControl_CaretMoved(null, null);
+            RequestViewportHighlight();
         }
 
         private void FrmEditor_Activated(object sender, EventArgs e)
