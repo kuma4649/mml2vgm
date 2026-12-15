@@ -91,10 +91,9 @@ namespace mml2vgmIDEx64
                     bool comment = false;
                     char t;
                     char tb = '\0';
-                    string line = doc.Text;
                     for (int i = patEnd; i < end; i++)
                     {
-                        t = line[i];
+                        t = lineContent[i - begin];
 
                         if (comment)
                             doc.SetCharClass(i, CharClass.Comment);

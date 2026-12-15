@@ -9,6 +9,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using WeifenLuo.WinFormsUI.Docking;
 
 namespace mml2vgmIDEx64
@@ -31,6 +32,7 @@ namespace mml2vgmIDEx64
         private string sionTraceKey = "";
         private int sionTraceTick = 0;
         private FrmEditor sionTraceEditor = null;
+        private FrmEditor sionTraceTarget = null;
         private string title = "";
         public FrmLog frmLog = null;
         private FrmPartCounter frmPartCounter = null;
@@ -640,7 +642,7 @@ namespace mml2vgmIDEx64
 
         public void refreshFolderTreeView()
         {
-            frmFolderTree.refresh();
+            frmFolderTree.refresh(true);
             //UpdateFolderTree();
         }
 
@@ -1540,7 +1542,7 @@ namespace mml2vgmIDEx64
         }
 
 
-        private void OpenFile(string fileName)
+        private async void OpenFile(string fileName)
         {
             if (ExistOpenedFile(fileName))
             {
@@ -1559,17 +1561,49 @@ namespace mml2vgmIDEx64
                 }
             }
 
-            Document dc = new Document(setting, Common.GetEnmMmlFileFormat(Path.GetExtension(fileName)));//,frmSien);
-            if (fileName != "") dc.InitOpen(fileName);
+            EnmMmlFileFormat fmt = Common.GetEnmMmlFileFormat(Path.GetExtension(fileName));
+            string txt = null;
+            bool enterCodeChanged = false;
+
+            if (fileName != "")
+            {
+                string fullPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+                bool changeEnterCode = setting.other.ChangeEnterCode;
+                try
+                {
+                    await Task.Run(() =>
+                    {
+                        txt = Document.ReadTextFile(fullPath, fmt);
+                        if (changeEnterCode)
+                        {
+                            int len = txt.Length;
+                            txt = Document.ChangeEnterCode(txt);
+                            enterCodeChanged = len != txt.Length;
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Log.ForcedWrite(ex);
+                    MessageBox.Show(
+                        string.Format("ファイルの読み込みに失敗しました。\r\nメッセージ={0}", ex.Message),
+                        "mml2vgmIDE",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    return;
+                }
+                if (IsDisposed) return;
+            }
+
+            Document dc = new Document(setting, fmt, fileName == "");
+            if (fileName != "") dc.InitOpenText(fileName, txt, fmt, enterCodeChanged);
+            txt = null;
+
             dc.editor.Show(dpMain, DockState.Document);
             dc.editor.main = this;
             dc.editor.document = dc;
 
-            frmFolderTree.tvFolderTree.Nodes.Clear();
-            frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-            string path1 = Path.GetDirectoryName(dc.gwiFullPath);
-            path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-            frmFolderTree.basePath = path1;
+            if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
             FormBox.Add(dc.editor);
             DocumentBox.Add(dc);
@@ -1593,18 +1627,14 @@ namespace mml2vgmIDEx64
 
         private void ImportFile(string fileName)
         {
-            Document dc = new Document(setting, EnmMmlFileFormat.GWI);//, frmSien);
+            Document dc = new Document(setting, EnmMmlFileFormat.GWI, false);//, frmSien);
             if (fileName != "") dc.InitOpen(fileName);
 
             dc.editor.Show(dpMain, DockState.Document);
             dc.editor.main = this;
             dc.editor.document = dc;
 
-            frmFolderTree.tvFolderTree.Nodes.Clear();
-            frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-            string path1 = System.IO.Path.GetDirectoryName(dc.gwiFullPath);
-            path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-            frmFolderTree.basePath = path1;
+            if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
             FormBox.Add(dc.editor);
             DocumentBox.Add(dc);
@@ -2077,18 +2107,14 @@ namespace mml2vgmIDEx64
                     + string.Format("_{0}", m98Count++) + ".muc"
                     );
                 title = Path.GetFileName(Path.GetFileName(fileName));
-                Document dc = new Document(setting, EnmMmlFileFormat.MUC);//, frmSien);
+                Document dc = new Document(setting, EnmMmlFileFormat.MUC, false);//, frmSien);
                 dc.InitOpen(fileName, m98ResultMucString);
                 dc.editor.Show(dpMain, DockState.Document);
                 dc.editor.main = this;
                 dc.editor.document = dc;
                 dc.parentFullPath = parentFullPath;
 
-                frmFolderTree.tvFolderTree.Nodes.Clear();
-                frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-                path1 = System.IO.Path.GetDirectoryName(dc.gwiFullPath);
-                path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-                frmFolderTree.basePath = path1;
+                if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
                 FormBox.Add(dc.editor);
                 DocumentBox.Add(dc);
@@ -3364,7 +3390,31 @@ namespace mml2vgmIDEx64
 
         private void DpMain_ActiveDocumentChanged(object sender, EventArgs e)
         {
+            FrmEditor active = GetActiveDockContent() as FrmEditor;
+            if (sionTraceTarget != null && active != sionTraceTarget) ClearSionTrace();
             UpdateControl();
+        }
+
+        /// <summary>
+        /// Points the folder tree at the document's folder. Returns true only
+        /// when the folder actually changed; documents sharing a folder keep
+        /// the existing tree (and its expansion state) instead of re-scanning.
+        /// </summary>
+        private bool SetFolderTreeRoot(Document d)
+        {
+            if (d == null) return false;
+
+            string path1 = Path.GetDirectoryName(d.gwiFullPath);
+            path1 = string.IsNullOrEmpty(path1) ? d.gwiFullPath : path1;
+
+            if (frmFolderTree.tvFolderTree.Nodes.Count > 0
+                && string.Equals(frmFolderTree.basePath, path1, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            frmFolderTree.basePath = path1;
+            frmFolderTree.tvFolderTree.Nodes.Clear();
+            frmFolderTree.tvFolderTree.Nodes.Add(d.gwiTree);
+            return true;
         }
 
         public void UpdateControl()
@@ -3398,15 +3448,7 @@ namespace mml2vgmIDEx64
                 TsmiUndo.Enabled = d.editor.azukiControl.CanUndo;
                 TsmiRedo.Enabled = d.editor.azukiControl.CanRedo;
 
-                if (frmFolderTree.tvFolderTree.Nodes.Count == 0 || frmFolderTree.tvFolderTree.Nodes[0] != d.gwiTree)
-                {
-                    string path1 = System.IO.Path.GetDirectoryName(d.gwiFullPath);
-                    path1 = string.IsNullOrEmpty(path1) ? d.gwiFullPath : path1;
-                    frmFolderTree.basePath = path1;
-                    frmFolderTree.tvFolderTree.Nodes.Clear();
-                    frmFolderTree.tvFolderTree.Nodes.Add(d.gwiTree);
-                    frmFolderTree.refresh();
-                }
+                if (SetFolderTreeRoot(d)) frmFolderTree.refresh();
 
                 this.Text = string.Format("{0} - {1}", appName, d.editor.Text);
             }
@@ -3464,6 +3506,7 @@ namespace mml2vgmIDEx64
             frmFolderTree.tvFolderTree.Nodes[0].Nodes.Clear();
             frmFolderTree.tvFolderTree.Nodes[0].Nodes.Add("!dmy");
             frmFolderTree.tvFolderTree.Nodes[0].Expand();
+            frmFolderTree.refresh(true);
             frmFolderTree.Focus();
         }
 
@@ -3764,7 +3807,7 @@ namespace mml2vgmIDEx64
                 }
             }
 
-            Document dc = new Document(setting, fileFormat);
+            Document dc = new Document(setting, fileFormat, false);
             if (!dc.InitOpen(fullPath))
             {
                 return null;
@@ -4108,6 +4151,7 @@ namespace mml2vgmIDEx64
                     , midikbd
                     );
                 frmPartCounter.Start(Audio.mmlParams);
+                frmPartCounter.refreshMuteSolo();
 
                 if (isTrace && ac != null)
                 {
@@ -4285,6 +4329,7 @@ namespace mml2vgmIDEx64
                 }
                 Audio.mmlParams.Init(isTrace, mff, midikbd);
                 frmPartCounter.Start(Audio.mmlParams);
+                frmPartCounter.refreshMuteSolo();
 
                 if (isTrace && ac != null)
                 {
@@ -4359,6 +4404,9 @@ namespace mml2vgmIDEx64
                 frmPartCounter.ClearCounter();
                 frmPartCounter.StartSion();
                 frmPartCounter.UpdateSion(sionTracks);
+
+                ClearSionTrace();
+                sionTraceTarget = (isTrace && ac != null && dc is FrmEditor) ? (FrmEditor)dc : null;
 
                 if (isTrace && ac != null)
                 {
@@ -4728,6 +4776,7 @@ namespace mml2vgmIDEx64
         {
             if (!Audio.isSionMode)
             {
+                sionTraceTarget = null;
                 ClearSionTrace();
                 return;
             }
@@ -4739,15 +4788,23 @@ namespace mml2vgmIDEx64
             // Everything follows the 16 ms UI timer (~60 fps).
             if (frmPartCounter != null) frmPartCounter.UpdateSion(tracks);
 
-            IDockContent dc = GetActiveDockContent();
-            if (dc != null && (dc is FrmEditor))
+            // Only TracePlay marks the source. Normal Play must stay untraced.
+            if (!isTrace)
             {
-                FrmEditor fe = (FrmEditor)dc;
-                if (fe.document != null && fe.document.srcFileFormat == EnmMmlFileFormat.SION)
-                {
-                    UpdateSionTrace(fe, tracks);
-                }
+                sionTraceTarget = null;
+                ClearSionTrace();
+                return;
             }
+
+            FrmEditor fe = GetActiveDockContent() as FrmEditor;
+            if (fe == null || fe != sionTraceTarget
+                || fe.document == null || fe.document.srcFileFormat != EnmMmlFileFormat.SION)
+            {
+                ClearSionTrace();
+                return;
+            }
+
+            UpdateSionTrace(fe, tracks);
         }
 
         private void ClearSionTrace()
@@ -4834,6 +4891,9 @@ namespace mml2vgmIDEx64
 
         private void ResumeNormalModeDisp()
         {
+            sionTraceTarget = null;
+            ClearSionTrace();
+
             foreach (object o in FormBox)
             {
                 if (o == null) continue;
@@ -5571,7 +5631,7 @@ namespace mml2vgmIDEx64
                 return;
             }
 
-            Document dc = new Document(setting, EnmMmlFileFormat.MUC);//, frmSien);
+            Document dc = new Document(setting, EnmMmlFileFormat.MUC, false);//, frmSien);
             fileName = fileName.Trim();
             if (fileName.Length > 1 && fileName[fileName.Length - 1] == '.') fileName = fileName.Substring(0, fileName.Length - 1);
             fileName += ".muc";
@@ -5580,11 +5640,7 @@ namespace mml2vgmIDEx64
             dc.editor.main = this;
             dc.editor.document = dc;
 
-            frmFolderTree.tvFolderTree.Nodes.Clear();
-            frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-            string path1 = Path.GetDirectoryName(dc.gwiFullPath);
-            path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-            frmFolderTree.basePath = path1;
+            if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
             FormBox.Add(dc.editor);
             DocumentBox.Add(dc);
@@ -5613,7 +5669,7 @@ namespace mml2vgmIDEx64
                 string[] mml = mi.Import(mid);
                 string fileName = ofd.FileName;
 
-                Document dc = new Document(setting, EnmMmlFileFormat.GWI);//, frmSien);
+                Document dc = new Document(setting, EnmMmlFileFormat.GWI, false);//, frmSien);
                 fileName = fileName.Trim();
                 if (fileName.Length > 1 && fileName[fileName.Length - 1] == '.') fileName = fileName.Substring(0, fileName.Length - 1);
                 if (fileName.IndexOf(".") >= 0)
@@ -5626,11 +5682,7 @@ namespace mml2vgmIDEx64
                 dc.editor.main = this;
                 dc.editor.document = dc;
 
-                frmFolderTree.tvFolderTree.Nodes.Clear();
-                frmFolderTree.tvFolderTree.Nodes.Add(dc.gwiTree);
-                string path1 = Path.GetDirectoryName(dc.gwiFullPath);
-                path1 = string.IsNullOrEmpty(path1) ? dc.gwiFullPath : path1;
-                frmFolderTree.basePath = path1;
+                if (SetFolderTreeRoot(dc)) frmFolderTree.refresh();
 
                 FormBox.Add(dc.editor);
                 DocumentBox.Add(dc);

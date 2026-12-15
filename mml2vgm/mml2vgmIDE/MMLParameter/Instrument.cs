@@ -125,7 +125,10 @@ namespace mml2vgmIDE.MMLParameter
             if (chip == null) return;
             if (chip.ChMasks == null) return;
             if (ch < 0 || ch >= chip.ChMasks.Count) return;
+
+            bool changed = chip.ChMasks[ch] != flg;
             chip.ChMasks[ch] = flg;
+            if (changed) Audio.SetChipChannelMute(chip, ch, flg);
         }
 
         public virtual void SetAssign(int ch, bool flg)

@@ -217,6 +217,7 @@
     <Compile Include="Common.cs" />
     <Compile Include="dacControl.cs" />
     <Compile Include="Document.cs" />
+    <Compile Include="FolderTreeCache.cs" />
     <Compile Include="SionNative.cs" />
     <Compile Include="SionSamples.cs" />
     <Compile Include="DrawBuff.cs" />

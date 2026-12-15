@@ -91,20 +91,21 @@ namespace mml2vgmIDE
                     bool comment = false;
                     for (int i = patEnd; i < end; i++)
                     {
+                        int ci = i - begin;
                         if (comment)
                             doc.SetCharClass(i, CharClass.Comment);
-                        else if (doc.Text[i] == 'J')
+                        else if (lineContent[ci] == 'J')
                             doc.SetCharClass(i, CharClass.Annotation);
-                        else if ((doc.Text[i] == 'S' || doc.Text[i] == 'M') && i + 1 < end && doc.Text[i + 1] == 'L')//SL,MLの時はLに反応しないように飛ばす
+                        else if ((lineContent[ci] == 'S' || lineContent[ci] == 'M') && i + 1 < end && lineContent[ci + 1] == 'L')//SL,MLの時はLに反応しないように飛ばす
                         {
                             doc.SetCharClass(i, CharClass.Normal);
                             i++;
                         }
-                        else if (doc.Text[i] == 'L' && (i == 0 || doc.Text[i - 1] != 'T'))
+                        else if (lineContent[ci] == 'L' && (ci == 0 || lineContent[ci - 1] != 'T'))
                             doc.SetCharClass(i, CharClass.Annotation);
-                        else if (doc.Text[i] == '!')
+                        else if (lineContent[ci] == '!')
                             doc.SetCharClass(i, CharClass.Annotation);
-                        else if (doc.Text[i] == ';')
+                        else if (lineContent[ci] == ';')
                         {
                             doc.SetCharClass(i, CharClass.Comment);
                             comment = true;

@@ -472,6 +472,144 @@ namespace mml2vgmIDEx64
         public void SetMDSound(MDSound.MDSound mds)
         {
             this.mds = mds;
+            ApplyMuteMasks();
+        }
+
+        private bool IsChannelMasked(Chip chip, int ch)
+        {
+            if (chip == null || chip.ChMasks == null) return false;
+            return ch >= 0 && ch < chip.ChMasks.Count && chip.ChMasks[ch];
+        }
+
+        /// <summary>
+        /// Applies a part-counter mute immediately for chips whose emulator
+        /// owns per-channel mute state. Register-masked chips also honor
+        /// Chip.ChMasks on their next register write.
+        /// </summary>
+        public void SetChannelMute(Chip chip, int ch, bool mute)
+        {
+            if (chip == null || mds == null || enq == null || Audio.Stopped) return;
+
+            switch (chip.Device)
+            {
+                case EnmZGMDevice.GameBoyDMG:
+                    if (mute) setDMGMask(chip.Index, chip.Number, ch);
+                    else resetDMGMask(chip.Index, chip.Number, ch);
+                    break;
+                case EnmZGMDevice.NESAPU:
+                    if (ch == 5)
+                    {
+                        if (mute) setFDSMask(chip.Index, chip.Number);
+                        else resetFDSMask(chip.Index, chip.Number);
+                    }
+                    else if (ch >= 0 && ch < 5)
+                    {
+                        if (mute) setNESMask(chip.Index, chip.Number, ch);
+                        else resetNESMask(chip.Index, chip.Number, ch);
+                    }
+                    break;
+                case EnmZGMDevice.YM3526:
+                    ResendYM3526Key(chip, ch);
+                    break;
+                case EnmZGMDevice.Y8950:
+                    ResendY8950Key(chip, ch);
+                    break;
+                case EnmZGMDevice.YM3812:
+                    ResendYM3812Key(chip, ch);
+                    break;
+                case EnmZGMDevice.YMF262:
+                    ResendYMF262Key(chip, ch);
+                    break;
+                case EnmZGMDevice.YMF278B:
+                    ResendYMF278BKey(chip, ch);
+                    break;
+            }
+        }
+
+        private void ApplyMuteMasks()
+        {
+            if (mds == null) return;
+
+            foreach (Chip chip in DMG)
+            {
+                if (chip == null || chip.ChMasks == null) continue;
+                for (int ch = 0; ch < chip.ChMasks.Count; ch++)
+                {
+                    if (chip.ChMasks[ch]) setDMGMask(chip.Index, chip.Number, ch);
+                    else resetDMGMask(chip.Index, chip.Number, ch);
+                }
+            }
+
+            foreach (Chip chip in NES)
+            {
+                if (chip == null || chip.ChMasks == null) continue;
+                for (int ch = 0; ch < chip.ChMasks.Count && ch < 6; ch++)
+                {
+                    if (ch == 5)
+                    {
+                        if (chip.ChMasks[ch]) setFDSMask(chip.Index, chip.Number);
+                        else resetFDSMask(chip.Index, chip.Number);
+                    }
+                    else
+                    {
+                        if (chip.ChMasks[ch]) setNESMask(chip.Index, chip.Number, ch);
+                        else resetNESMask(chip.Index, chip.Number, ch);
+                    }
+                }
+            }
+        }
+
+        private void ResendYM3526Key(Chip chip, int ch)
+        {
+            if (chip.Number < 0 || chip.Number > 1) return;
+            if (ch >= 0 && ch < 9)
+                YM3526SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0xb0 + ch, fmRegisterYM3526[chip.Number][0xb0 + ch]);
+            else if (ch >= 9 && ch < 14)
+                YM3526SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0xbd, fmRegisterYM3526[chip.Number][0xbd]);
+        }
+
+        private void ResendY8950Key(Chip chip, int ch)
+        {
+            if (chip.Number < 0 || chip.Number > 1) return;
+            if (ch >= 0 && ch < 9)
+                Y8950SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0xb0 + ch, fmRegisterY8950[chip.Number][0xb0 + ch]);
+            else if (ch >= 9 && ch < 14)
+                Y8950SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0xbd, fmRegisterY8950[chip.Number][0xbd]);
+            else if (ch == 14)
+                Y8950SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0x07, fmRegisterY8950[chip.Number][0x07]);
+        }
+
+        private void ResendYM3812Key(Chip chip, int ch)
+        {
+            if (chip.Number < 0 || chip.Number > 1) return;
+            if (ch >= 0 && ch < 9)
+                YM3812SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0xb0 + ch, fmRegisterYM3812[chip.Number][0xb0 + ch]);
+            else if (ch >= 9 && ch < 14)
+                YM3812SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0xbd, fmRegisterYM3812[chip.Number][0xbd]);
+        }
+
+        private void ResendYMF262Key(Chip chip, int ch)
+        {
+            if (chip.Number < 0 || chip.Number > 1) return;
+            if (ch >= 0 && ch < 9)
+                YMF262SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0, 0xb0 + ch, fmRegisterYMF262[chip.Number][0][0xb0 + ch]);
+            else if (ch >= 9 && ch < 18)
+                YMF262SetRegister(null, Audio.DriverSeqCounter, chip.Number, 1, 0xb0 + ch - 9, fmRegisterYMF262[chip.Number][1][0xb0 + ch - 9]);
+            else if (ch >= 18 && ch < 23)
+                YMF262SetRegister(null, Audio.DriverSeqCounter, chip.Number, 0, 0xbd, fmRegisterYMF262[chip.Number][0][0xbd]);
+        }
+
+        private void ResendYMF278BKey(Chip chip, int ch)
+        {
+            if (chip.Number < 0 || chip.Number > 1) return;
+            if (ch >= 0 && ch < 18)
+            {
+                int port = ch / 9;
+                int adr = 0xb0 + ch % 9;
+                YMF278BSetRegister(null, Audio.DriverSeqCounter, chip.Number, port, adr, fmRegisterYMF278B[chip.Number][port][adr]);
+            }
+            else if (ch >= 18 && ch < 23)
+                YMF278BSetRegister(null, Audio.DriverSeqCounter, chip.Number, 0, 0xbd, fmRegisterYMF278B[chip.Number][0][0xbd]);
         }
 
         public void SetRealChipInfo(EnmZGMDevice dev, Setting.ChipType chipTypeP, Setting.ChipType chipTypeS, int LatencyEmulation, int LatencyReal)
@@ -551,7 +689,7 @@ namespace mml2vgmIDEx64
 
                         scDMG[i] = realChip.GetRealChip(ctDMG[i]);
                         if (scDMG[i] != null) scDMG[i].init();
-                        if (DMG.Count < i + 1) DMG.Add(new Chip(3));
+                        if (DMG.Count < i + 1) DMG.Add(new Chip(4));
                         DMG[i].Model = ctDMG[i].UseEmu ? EnmVRModel.VirtualModel : EnmVRModel.RealModel;
                         DMG[i].Delay = (DMG[i].Model == EnmVRModel.VirtualModel ? LEmu : LReal);
                     }
@@ -626,7 +764,7 @@ namespace mml2vgmIDEx64
 
                         scNES[i] = realChip.GetRealChip(ctNES[i]);
                         if (scNES[i] != null) scNES[i].init();
-                        if (NES.Count < i + 1) NES.Add(new Chip(3));
+                        if (NES.Count < i + 1) NES.Add(new Chip(6));
                         NES[i].Model = ctNES[i].UseEmu ? EnmVRModel.VirtualModel : EnmVRModel.RealModel;
                         NES[i].Delay = (NES[i].Model == EnmVRModel.VirtualModel ? LEmu : LReal);
                     }
@@ -1085,7 +1223,7 @@ namespace mml2vgmIDEx64
                 K054539[i].Number = i;
                 K054539[i].Hosei = 0;
 
-                if (NES.Count < i + 1) NES.Add(new Chip(5));
+                if (NES.Count < i + 1) NES.Add(new Chip(6));
                 NES[i].Use = false;
                 NES[i].Model = EnmVRModel.None;
                 NES[i].Device = EnmZGMDevice.NESAPU;
@@ -3294,6 +3432,21 @@ namespace mml2vgmIDEx64
 
         public void VRC6SetRegisterProcessing(ref long Counter, ref Chip Chip, ref EnmDataType Type, ref int Address, ref int dData, ref object ExData)
         {
+            if (Address == -1 && dData == -1) return;
+
+            int dAddr = Address & 0xff;
+            if (dAddr == 0x00 || dAddr == 0x04 || dAddr == 0x08)
+            {
+                //Pulse duty/volume or Saw accumulator rate
+                int ch = dAddr / 4;
+                if (IsChannelMasked(Chip, ch)) dData = (ch == 2) ? 0 : (dData & 0xf0);
+            }
+            else if (dAddr == 0x02 || dAddr == 0x06 || dAddr == 0x0a)
+            {
+                //Frequency high byte carries the key-on/enable bit
+                int ch = dAddr / 4;
+                if (IsChannelMasked(Chip, ch)) dData &= 0x7f;
+            }
         }
 
         public void VRC6SetRegister(outDatum od, long Counter, int ChipID, int dAddr, int dData)
@@ -3666,6 +3819,15 @@ namespace mml2vgmIDEx64
             if (Chip.Number == 0) chipLED.PriC352 = 2;
             else chipLED.SecC352 = 2;
 
+            if (Address < 0 || Address >= 0x100) return;
+            int ch = Address >> 3;
+            if (ch >= 0x20) return;
+
+            if ((Address & 7) == 3)
+            {
+                //key-on bit
+                if (IsChannelMasked(Chip, ch) || maskChC352[Chip.Number][ch]) dData &= 0xbfff;
+            }
         }
 
         public void C352SetRegister(outDatum od, long Counter, int ChipID, int dAddr, int dData)
@@ -6090,7 +6252,7 @@ namespace mml2vgmIDEx64
                     fmRegisterYM3526FM[Chip.Number] |= (1 << ch);
                 }
                 fmRegisterYM3526FM[Chip.Number] &= 0x3ffff;
-                if (maskFMChYM3526[Chip.Number][ch]) dData &= 0x1f;
+                if (IsChannelMasked(Chip, ch) || maskFMChYM3526[Chip.Number][ch]) dData &= 0x1f;
             }
 
             if (dAddr >= 0x40 && dAddr <= 0x55) //TL制御(TBD)
@@ -6107,11 +6269,11 @@ namespace mml2vgmIDEx64
                 if ((fmRegisterYM3526RyhthmB[Chip.Number] & 0x01) == 0 && (dData & 0x01) != 0) fmRegisterYM3526Ryhthm[Chip.Number] |= 0x01;
                 fmRegisterYM3526RyhthmB[Chip.Number] = dData;
 
-                if (maskFMChYM3526[Chip.Number][9]) dData &= 0xef;
-                if (maskFMChYM3526[Chip.Number][10]) dData &= 0xf7;
-                if (maskFMChYM3526[Chip.Number][11]) dData &= 0xfb;
-                if (maskFMChYM3526[Chip.Number][12]) dData &= 0xfd;
-                if (maskFMChYM3526[Chip.Number][13]) dData &= 0xfe;
+                if (IsChannelMasked(Chip, 9) || maskFMChYM3526[Chip.Number][9]) dData &= 0xef;
+                if (IsChannelMasked(Chip, 10) || maskFMChYM3526[Chip.Number][10]) dData &= 0xf7;
+                if (IsChannelMasked(Chip, 11) || maskFMChYM3526[Chip.Number][11]) dData &= 0xfb;
+                if (IsChannelMasked(Chip, 12) || maskFMChYM3526[Chip.Number][12]) dData &= 0xfd;
+                if (IsChannelMasked(Chip, 13) || maskFMChYM3526[Chip.Number][13]) dData &= 0xfe;
 
             }
 
@@ -6263,7 +6425,7 @@ namespace mml2vgmIDEx64
                     fmRegisterY8950FM[Chip.Number] |= (1 << ch);
                 }
                 fmRegisterY8950FM[Chip.Number] &= 0x3ffff;
-                if (maskFMChY8950[Chip.Number][ch]) dData &= 0x1f;
+                if (IsChannelMasked(Chip, ch) || maskFMChY8950[Chip.Number][ch]) dData &= 0x1f;
             }
 
             if (dAddr == 0xbd)
@@ -6275,11 +6437,11 @@ namespace mml2vgmIDEx64
                 if ((fmRegisterY8950RyhthmB[Chip.Number] & 0x01) == 0 && (dData & 0x01) != 0) fmRegisterY8950Ryhthm[Chip.Number] |= 0x01;
                 fmRegisterY8950RyhthmB[Chip.Number] = dData;
 
-                if (maskFMChY8950[Chip.Number][9]) dData &= 0xef;
-                if (maskFMChY8950[Chip.Number][10]) dData &= 0xf7;
-                if (maskFMChY8950[Chip.Number][11]) dData &= 0xfb;
-                if (maskFMChY8950[Chip.Number][12]) dData &= 0xfd;
-                if (maskFMChY8950[Chip.Number][13]) dData &= 0xfe;
+                if (IsChannelMasked(Chip, 9) || maskFMChY8950[Chip.Number][9]) dData &= 0xef;
+                if (IsChannelMasked(Chip, 10) || maskFMChY8950[Chip.Number][10]) dData &= 0xf7;
+                if (IsChannelMasked(Chip, 11) || maskFMChY8950[Chip.Number][11]) dData &= 0xfb;
+                if (IsChannelMasked(Chip, 12) || maskFMChY8950[Chip.Number][12]) dData &= 0xfd;
+                if (IsChannelMasked(Chip, 13) || maskFMChY8950[Chip.Number][13]) dData &= 0xfe;
 
             }
 
@@ -6296,7 +6458,7 @@ namespace mml2vgmIDEx64
                 {
                     kiY8950[Chip.Number].On[14] = true;
                 }
-                if (maskFMChY8950[Chip.Number][14]) dData &= 0x7f;
+                if (IsChannelMasked(Chip, 14) || maskFMChY8950[Chip.Number][14]) dData &= 0x7f;
             }
         }
 
@@ -6470,7 +6632,7 @@ namespace mml2vgmIDEx64
                     fmRegisterYM3812FM[Chip.Number] |= (1 << ch);
                 }
                 fmRegisterYM3812FM[Chip.Number] &= 0x3ffff;
-                if (maskFMChYM3812[Chip.Number][ch]) dData &= 0x1f;
+                if (IsChannelMasked(Chip, ch) || maskFMChYM3812[Chip.Number][ch]) dData &= 0x1f;
             }
 
             if (dAddr == 0xbd)
@@ -6482,11 +6644,11 @@ namespace mml2vgmIDEx64
                 if ((fmRegisterYM3812RyhthmB[Chip.Number] & 0x01) == 0 && (dData & 0x01) != 0) fmRegisterYM3812Ryhthm[Chip.Number] |= 0x01;
                 fmRegisterYM3812RyhthmB[Chip.Number] = dData;
 
-                if (maskFMChYM3812[Chip.Number][9]) dData &= 0xef;
-                if (maskFMChYM3812[Chip.Number][10]) dData &= 0xf7;
-                if (maskFMChYM3812[Chip.Number][11]) dData &= 0xfb;
-                if (maskFMChYM3812[Chip.Number][12]) dData &= 0xfd;
-                if (maskFMChYM3812[Chip.Number][13]) dData &= 0xfe;
+                if (IsChannelMasked(Chip, 9) || maskFMChYM3812[Chip.Number][9]) dData &= 0xef;
+                if (IsChannelMasked(Chip, 10) || maskFMChYM3812[Chip.Number][10]) dData &= 0xf7;
+                if (IsChannelMasked(Chip, 11) || maskFMChYM3812[Chip.Number][11]) dData &= 0xfb;
+                if (IsChannelMasked(Chip, 12) || maskFMChYM3812[Chip.Number][12]) dData &= 0xfd;
+                if (IsChannelMasked(Chip, 13) || maskFMChYM3812[Chip.Number][13]) dData &= 0xfe;
 
             }
 
@@ -6638,7 +6800,7 @@ namespace mml2vgmIDEx64
                     fmRegisterYMF262FM[Chip.Number] |= (1 << ch);
                 }
                 fmRegisterYMF262FM[Chip.Number] &= 0x3ffff;
-                if (maskFMChYMF262[Chip.Number][ch]) dData &= 0x1f;
+                if (IsChannelMasked(Chip, ch) || maskFMChYMF262[Chip.Number][ch]) dData &= 0x1f;
             }
 
             if (dAddr == 0xbd && dPort == 0)
@@ -6650,11 +6812,11 @@ namespace mml2vgmIDEx64
                 if ((fmRegisterYMF262RyhthmB[Chip.Number] & 0x01) == 0 && (dData & 0x01) != 0) fmRegisterYMF262Ryhthm[Chip.Number] |= 0x01;
                 fmRegisterYMF262RyhthmB[Chip.Number] = dData;
 
-                if (maskFMChYMF262[Chip.Number][18]) dData &= 0xef;
-                if (maskFMChYMF262[Chip.Number][19]) dData &= 0xf7;
-                if (maskFMChYMF262[Chip.Number][20]) dData &= 0xfb;
-                if (maskFMChYMF262[Chip.Number][21]) dData &= 0xfd;
-                if (maskFMChYMF262[Chip.Number][22]) dData &= 0xfe;
+                if (IsChannelMasked(Chip, 18) || maskFMChYMF262[Chip.Number][18]) dData &= 0xef;
+                if (IsChannelMasked(Chip, 19) || maskFMChYMF262[Chip.Number][19]) dData &= 0xf7;
+                if (IsChannelMasked(Chip, 20) || maskFMChYMF262[Chip.Number][20]) dData &= 0xfb;
+                if (IsChannelMasked(Chip, 21) || maskFMChYMF262[Chip.Number][21]) dData &= 0xfd;
+                if (IsChannelMasked(Chip, 22) || maskFMChYMF262[Chip.Number][22]) dData &= 0xfe;
 
             }
 
@@ -6798,7 +6960,6 @@ namespace mml2vgmIDEx64
         {
             if (ctYMF278B == null) return;
             if (Address == -1 && dData == -1) return;
-            return;
 
             if (Chip.Number == 0) chipLED.PriOPL4 = 2;
             else chipLED.SecOPL4 = 2;
@@ -6822,7 +6983,7 @@ namespace mml2vgmIDEx64
                     fmRegisterYMF278BFM[Chip.Number] |= (1 << ch);
                 }
                 fmRegisterYMF278BFM[Chip.Number] &= 0x3ffff;
-                if (maskFMChYMF278B[Chip.Number][ch]) dData &= 0x1f;
+                if (IsChannelMasked(Chip, ch) || maskFMChYMF278B[Chip.Number][ch]) dData &= 0x1f;
             }
 
             if (dAddr == 0xbd && dPort == 0)
@@ -6834,12 +6995,18 @@ namespace mml2vgmIDEx64
                 if ((fmRegisterYMF278BRyhthmB[Chip.Number] & 0x01) == 0 && (dData & 0x01) != 0) fmRegisterYMF278BRyhthm[Chip.Number] |= 0x01;
                 fmRegisterYMF278BRyhthmB[Chip.Number] = dData;
 
-                if (maskFMChYMF278B[Chip.Number][18]) dData &= 0xef;
-                if (maskFMChYMF278B[Chip.Number][19]) dData &= 0xf7;
-                if (maskFMChYMF278B[Chip.Number][20]) dData &= 0xfb;
-                if (maskFMChYMF278B[Chip.Number][21]) dData &= 0xfd;
-                if (maskFMChYMF278B[Chip.Number][22]) dData &= 0xfe;
+                if (IsChannelMasked(Chip, 18) || maskFMChYMF278B[Chip.Number][18]) dData &= 0xef;
+                if (IsChannelMasked(Chip, 19) || maskFMChYMF278B[Chip.Number][19]) dData &= 0xf7;
+                if (IsChannelMasked(Chip, 20) || maskFMChYMF278B[Chip.Number][20]) dData &= 0xfb;
+                if (IsChannelMasked(Chip, 21) || maskFMChYMF278B[Chip.Number][21]) dData &= 0xfd;
+                if (IsChannelMasked(Chip, 22) || maskFMChYMF278B[Chip.Number][22]) dData &= 0xfe;
 
+            }
+
+            if (dPort == 2 && dAddr >= 0x68 && dAddr <= 0x7f)
+            {
+                int pcmCh = dAddr - 0x68 + 23;
+                if (IsChannelMasked(Chip, pcmCh) || maskFMChYMF278B[Chip.Number][pcmCh]) dData &= 0x7f;
             }
 
         }
@@ -10267,6 +10434,48 @@ namespace mml2vgmIDEx64
             nsfFDSmask &= ~1;
             if (nes_fds != null) nes_fds.SetMask(nsfFDSmask);
             mds.resetFDSMask(chipID);
+        }
+
+        public void setDMGMask(int chipIndex, int chipID, int ch)
+        {
+            if (mds == null) return;
+            try { mds.setDMGMask(chipIndex, (byte)chipID, ch); }
+            catch (ArgumentOutOfRangeException) { mds.setDMGMask((byte)chipID, ch); }
+        }
+
+        public void resetDMGMask(int chipIndex, int chipID, int ch)
+        {
+            if (mds == null) return;
+            try { mds.resetDMGMask(chipIndex, (byte)chipID, ch); }
+            catch (ArgumentOutOfRangeException) { mds.resetDMGMask((byte)chipID, ch); }
+        }
+
+        public void setNESMask(int chipIndex, int chipID, int ch)
+        {
+            if (mds == null) return;
+            try { mds.setNESMask(chipIndex, chipID, ch); }
+            catch (ArgumentOutOfRangeException) { mds.setNESMask(chipID, ch); }
+        }
+
+        public void resetNESMask(int chipIndex, int chipID, int ch)
+        {
+            if (mds == null) return;
+            try { mds.resetNESMask(chipIndex, chipID, ch); }
+            catch (ArgumentOutOfRangeException) { mds.resetNESMask(chipID, ch); }
+        }
+
+        public void setFDSMask(int chipIndex, int chipID)
+        {
+            if (mds == null) return;
+            try { mds.setFDSMask(chipIndex, chipID); }
+            catch (ArgumentOutOfRangeException) { mds.setFDSMask(chipID); }
+        }
+
+        public void resetFDSMask(int chipIndex, int chipID)
+        {
+            if (mds == null) return;
+            try { mds.resetFDSMask(chipIndex, chipID); }
+            catch (ArgumentOutOfRangeException) { mds.resetFDSMask(chipID); }
         }
 
         public void setMMC5Mask(int chipID, int ch)
